@@ -1,0 +1,164 @@
+# Quillbrook Cycles: a made-up bike shop and repair workshop. Everything here is fake. Phone
+# numbers are from Ofcom's ranges reserved for drama (01632 960xxx), the AW postcode area doesn't
+# exist, and the email uses the reserved .example domain.
+#
+# The receptionist answers questions only from this file. Anything it doesn't cover ends in a
+# message or a hand-over, on purpose.
+
+[business]
+name = "Quillbrook Cycles"
+kind = "bike shop and repair workshop"
+address = "14 Mill Lane, Ashworth AW1 4QB"
+phone = "01632 960140"
+email = "workshop@quillbrookcycles.example"
+timezone = "Europe/London"
+greeting = "Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?"
+# Who a call is put through to, and on which number.
+handover_to = "the workshop desk"
+handover_phone = "01632 960141"
+
+[hours]
+monday = "09:00-18:00"
+tuesday = "09:00-18:00"
+wednesday = "09:00-18:00"
+thursday = "09:00-18:00"
+friday = "09:00-18:00"
+saturday = "09:00-18:00"
+sunday = "10:00-16:00"
+
+# Bank holidays in England (gov.uk) and the days around Christmas the shop closes.
+[[closed]]
+date = "2026-12-25"
+reason = "Christmas Day"
+
+[[closed]]
+date = "2026-12-26"
+reason = "Boxing Day"
+
+[[closed]]
+date = "2026-12-28"
+reason = "the Boxing Day bank holiday"
+
+[[closed]]
+date = "2027-01-01"
+reason = "New Year's Day"
+
+[[closed]]
+date = "2027-03-26"
+reason = "Good Friday"
+
+[[closed]]
+date = "2027-03-29"
+reason = "Easter Monday"
+
+[[closed]]
+date = "2027-05-03"
+reason = "the early May bank holiday"
+
+[[closed]]
+date = "2027-05-31"
+reason = "the spring bank holiday"
+
+[[closed]]
+date = "2027-08-30"
+reason = "the summer bank holiday"
+
+[workshop]
+# Two mechanics, so two jobs can run at once.
+benches = 2
+# Appointments start on the hour or half hour.
+start_every_minutes = 30
+min_notice_minutes = 60
+days_ahead = 28
+# Moving or cancelling needs this much notice; inside it, take a message.
+change_notice_minutes = 120
+
+# Bench time is a whole number of quarter hours. Prices are in pounds.
+[[services]]
+id = "puncture-repair"
+name = "Puncture repair"
+minutes = 30
+price = 12
+about = "A puncture fixed while you wait. The inner tube is patched, or replaced at extra cost if it can't be."
+
+[[services]]
+id = "gear-tune"
+name = "Gear tune"
+minutes = 45
+price = 30
+about = "Gears indexed and adjusted, cables checked."
+
+[[services]]
+id = "brake-bleed"
+name = "Brake bleed"
+minutes = 45
+price = 35
+about = "Hydraulic disc brakes bled, both brakes."
+
+[[services]]
+id = "wheel-true"
+name = "Wheel true"
+minutes = 45
+price = 25
+about = "One wheel trued and its spokes tensioned. The price is per wheel."
+
+[[services]]
+id = "basic-service"
+name = "Basic service"
+minutes = 60
+price = 45
+about = "Gears and brakes adjusted, chain cleaned and oiled, and a safety check."
+
+[[services]]
+id = "ebike-diagnostics"
+name = "E-bike diagnostics"
+minutes = 60
+price = 60
+about = "A diagnostic check of an e-bike's electrics, for the brands we sell (Tarn and Millrace)."
+
+[[services]]
+id = "chain-cassette"
+name = "Chain and cassette replacement"
+minutes = 60
+price = 85
+about = "A new chain and cassette fitted. The price includes a standard chain and cassette."
+
+[[services]]
+id = "full-service"
+name = "Full service"
+minutes = 150
+price = 95
+about = "Everything in the basic service, plus the bike stripped down, cleaned, and the bearings checked and regreased."
+
+# What the receptionist may say. One topic per entry.
+[[notes]]
+topic = "Where we are"
+text = "Quillbrook Cycles is at 14 Mill Lane, Ashworth, AW1 4QB. There are four free parking spaces behind the shop and a covered bike rack at the front."
+
+[[notes]]
+topic = "Workshop appointments"
+text = "Book a workshop appointment by phone or in the shop. Bring the bike at the booked time. Jobs of an hour or less are done while you wait; longer jobs are ready the same day, and we send a text when the bike is ready. Bikes can't be dropped off before opening or collected after closing."
+
+[[notes]]
+topic = "Moving or cancelling"
+text = "Moving or cancelling an appointment is free with at least 2 hours' notice. There is no charge for missing an appointment, but please let us know."
+
+[[notes]]
+topic = "Parts"
+text = "Service prices are for the work. Parts are charged on top, except the chain and cassette replacement, which includes a standard chain and cassette. We always ask before fitting a part that costs more than £20."
+
+[[notes]]
+topic = "E-bikes"
+text = "We service e-bikes from the brands we sell, Tarn and Millrace. We don't repair e-bike motors or batteries ourselves; we send them to the maker under warranty. E-bike diagnostics costs £60."
+
+[[notes]]
+topic = "Paying"
+text = "You pay when you collect the bike, by card, contactless or cash. No deposit is needed to book."
+
+[[notes]]
+topic = "Quillbrook Club"
+text = "Membership costs £20 a year. Members get 10% off parts and accessories (not bikes or servicing), a free safety check once a year, and early access to sales. Join online or in the shop."
+
+[[notes]]
+topic = "Test rides"
+text = "You can test ride any bike in stock; bring photo ID. On weekdays just come in. At weekends test rides need booking ahead: take a message with the bike and the day, and the shop will call back to confirm."
