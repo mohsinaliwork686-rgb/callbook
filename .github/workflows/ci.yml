@@ -21,6 +21,7 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
+      - run: mypy --strict tests
 
   test:
     runs-on: ubuntu-latest
@@ -37,3 +38,5 @@ jobs:
       # No secrets: every provider is faked or replayed, and no test touches the network.
       - run: pip install -e ".[dev]"
       - run: pytest
+      # The scripted demo call, through the installed command, as the README shows it.
+      - run: callbook chat --fake

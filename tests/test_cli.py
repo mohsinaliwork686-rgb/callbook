@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+import asyncio
+import io
+from pathlib import Path
+
+import pytest
+
+from callbook.brain import Conversation
+from callbook.business import Business
+from callbook.calls import CallLog
+from callbook.chat import TerminalPrinter, converse
+from callbook.cli import main
+from callbook.clock import FixedClock
+from callbook.config import Settings, SettingsError
+from callbook.llm import ScriptedLLM, ScriptedReply, ToolCall
+from callbook.store import BookingStore
+
+
+def test_chat_fake_plays_the_demo_and_logs_it(
+    db_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--db", str(db_path), "chat", "--fake"]) == 0
+    out = capsys.readouterr().out
+    assert "receptionist> Thanks for calling Quillbrook Cycles." in out
+    assert "caller> Half nine, please." in out
+    assert '    [book_appointment {"service": "full-service"' in out
+    assert "booked, the end state matches the script]" in out
+
+    assert main(["--db", str(db_path), "calls"]) == 0
+    listing = capsys.readouterr().out
+    call_id = listing.split()[0]
+    assert "booked" in listing and len(call_id) == 12
+
+    assert main(["--db", str(db_path), "show", call_id[:5]]) == 0
+    shown = capsys.readouterr().out
+    assert f"call {call_id}  text" in shown and "outcome: booked" in shown
+    assert "tool          book_appointment" in shown
+
+
+def test_the_fake_demo_is_the_same_every_time(
+    db_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for _ in range(3):  # a fresh diary each run, so the slot is never already taken
+        assert main(["--db", str(db_path), "chat", "--fake"]) == 0
+    assert capsys.readouterr().out.count("the end state matches the script") == 3
+
+
+def test_show_an_unknown_call(db_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--db", str(db_path), "show", "nope"]) == 1
+    assert "No call 'nope'" in capsys.readouterr().err
+
+
+def test_calls_with_none_yet(db_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--db", str(db_path), "calls"]) == 0
+    assert capsys.readouterr().out.strip() == "No calls yet."
+
+
+def test_chat_without_credentials_says_what_is_missing(
+    db_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert main(["--db", str(db_path), "chat"]) == 2
+    err = capsys.readouterr().err
+    assert "needs ANTHROPIC_API_KEY" in err and "callbook chat --fake" in err
+
+
+def test_a_bad_setting_is_reported(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CALLBOOK_EFFORT", "max")
+    assert main(["--db", str(db_path), "calls"]) == 2
+    assert "CALLBOOK_EFFORT must be one of low, medium, high" in capsys.readouterr().err
+
+
+def test_a_missing_script_file_is_reported(
+    db_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--db", str(db_path), "chat", "--fake", str(tmp_path / "nope.json")]) == 2
+    assert "nope.json" in capsys.readouterr().err
+
+
+def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main([]) == 0
+    assert "chat" in capsys.readouterr().out
+
+
+def test_settings_come_from_the_environment() -> None:
+    assert Settings.from_env({}) == Settings()
+    settings = Settings.from_env(
+        {
+            "CALLBOOK_DB": "/tmp/x.db",
+            "CALLBOOK_EFFORT": "Medium",
+            "CALLBOOK_THINKING": "disabled",
+            "CALLBOOK_MODEL": "claude-haiku-5-5",
+            "CALLBOOK_BUSINESS": "",
+        }
+    )
+    assert settings.db_path == Path("/tmp/x.db") and settings.effort == "medium"
+    assert settings.thinking == "disabled" and settings.business_path is None
+    with pytest.raises(SettingsError, match="CALLBOOK_THINKING"):
+        Settings.from_env({"CALLBOOK_THINKING": "sometimes"})
+
+
+def test_typed_chat_streams_replies_and_stops_on_a_hand_over(
+    db_path: Path, business: Business, clock: FixedClock
+) -> None:
+    transfer = ToolCall("transfer_to_person", {"reason": "asked for a person", "summary": "x"})
+    llm = ScriptedLLM.of(
+        [
+            ScriptedReply("We're open until six today."),
+            ScriptedReply(tool_calls=(transfer,)),
+            ScriptedReply("Putting you through now."),
+        ]
+    )
+    conversation = Conversation(
+        business=business,
+        store=BookingStore(db_path, business, clock),
+        llm=llm,
+        recorder=CallLog(db_path, clock).start("text"),
+        clock=clock,
+    )
+    lines = iter(["When do you close?", "Can I talk to a person?", "never read"])
+
+    async def read_line() -> str | None:
+        return next(lines)
+
+    out = io.StringIO()
+    asyncio.run(converse(conversation, TerminalPrinter(out), read_line))
+    text = out.getvalue()
+    assert "receptionist> We're open until six today.\n" in text
+    assert "    [transfer_to_person" in text
+    assert "    [putting the call through to the workshop desk on 01632 960141" in text
+    assert next(lines) == "never read"
+
+
+def test_typed_chat_ends_on_an_empty_line(
+    db_path: Path, business: Business, clock: FixedClock
+) -> None:
+    conversation = Conversation(
+        business=business,
+        store=BookingStore(db_path, business, clock),
+        llm=ScriptedLLM.of([]),
+        recorder=CallLog(db_path, clock).start("text"),
+        clock=clock,
+    )
+
+    async def read_line() -> str | None:
+        return ""
+
+    asyncio.run(converse(conversation, TerminalPrinter(io.StringIO()), read_line))
+    assert conversation.finish() == "answered"
