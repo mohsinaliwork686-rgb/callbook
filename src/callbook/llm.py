@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -76,8 +76,9 @@ class ModelRequest:
 class LLM(Protocol):
     model: str
 
-    def stream(self, request: ModelRequest) -> AsyncIterator[LLMEvent]:
-        """Text deltas as they arrive, then exactly one ModelTurn."""
+    def stream(self, request: ModelRequest) -> AsyncGenerator[LLMEvent, None]:
+        """Text deltas as they arrive, then exactly one ModelTurn. Closing the generator early
+        must stop the model."""
         ...
 
 
@@ -120,7 +121,7 @@ class ScriptedLLM:
     def exhausted(self) -> bool:
         return self._next >= len(self.replies)
 
-    async def stream(self, request: ModelRequest) -> AsyncIterator[LLMEvent]:
+    async def stream(self, request: ModelRequest) -> AsyncGenerator[LLMEvent, None]:
         # A snapshot: the engine keeps appending to the same list after this call.
         self.requests.append(ModelRequest(request.system, list(request.messages), request.tools))
         if self.exhausted:
