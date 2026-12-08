@@ -133,6 +133,14 @@ def test_the_reply_streams_in_pieces_before_the_turn_ends(setup: Setup) -> None:
     assert conversation.outcome() == "answered"
 
 
+def test_text_from_two_responses_in_one_turn_stays_apart(setup: Setup) -> None:
+    llm = ScriptedLLM.of(
+        [ScriptedReply("Let me check.", (SLOTS,)), ScriptedReply("Nine or ten on Thursday?")]
+    )
+    events = turn(setup.conversation(llm), "Basic service Thursday?")
+    assert said(events) == "Let me check. Nine or ten on Thursday?"
+
+
 def test_a_booking_call_runs_the_tools_and_sends_results_back(setup: Setup) -> None:
     llm = ScriptedLLM.of(
         [

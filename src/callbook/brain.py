@@ -184,9 +184,14 @@ class Conversation:
                                 first_text_logged = True
                                 ms = round((first_text - turn_started) * 1000, 1)
                                 self.recorder.stage("first_text", ms=ms)
-                            parts.append(event.text)
-                            said.append(event.text)
-                            yield Say(event.text)
+                            text = event.text
+                            if not parts and said and not said[-1][-1:].isspace():
+                                # A second response in the same turn: keep its first sentence
+                                # apart from the last one, for the sentence splitter in speech.
+                                text = " " + text.lstrip()
+                            parts.append(text)
+                            said.append(text)
+                            yield Say(text)
                         else:
                             result = event
             except LLMError as exc:
@@ -206,7 +211,7 @@ class Conversation:
                 total_ms=(self.monotonic() - call_started) * 1000,
             )
             if parts:
-                self.recorder.agent_said("".join(parts))
+                self.recorder.agent_said("".join(parts).strip())
 
             tool_uses = [b for b in result.content if b.type == "tool_use"]
             if result.stop_reason == "tool_use" and tool_uses:
