@@ -1,0 +1,322 @@
+from __future__ import annotations
+
+import json
+from datetime import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from callbook.business import Business
+from callbook.clock import FixedClock
+from callbook.store import BookingStore
+from callbook.tools import HANDOVER_REASONS, Toolbox, tool_schemas
+from tests.conftest import london
+
+PHONE = "07700 900123"
+BOOKING = {
+    "service": "basic-service",
+    "date": "2026-12-10",
+    "time": "10:00",
+    "name": "Ada Sprocket",
+    "phone": PHONE,
+}
+
+
+@pytest.fixture
+def store(db_path: Path, business: Business, clock: FixedClock) -> BookingStore:
+    return BookingStore(db_path, business, clock)
+
+
+@pytest.fixture
+def tools(store: BookingStore) -> Toolbox:
+    return Toolbox(store, call_id="call-1")
+
+
+def ok(tools: Toolbox, tool: str, /, **args: Any) -> dict[str, Any]:
+    result = tools.run(tool, args)
+    assert result.ok, result.data
+    return result.data
+
+
+def refused(tools: Toolbox, tool: str, /, **args: Any) -> str:
+    result = tools.run(tool, args)
+    assert not result.ok, result.data
+    reason = result.data["error"]
+    assert isinstance(reason, str)
+    return reason
+
+
+def nothing_changed(store: BookingStore) -> bool:
+    return store.bookings(cancelled=True) == [] and store.messages() == [] and not store.outbox()
+
+
+# ---------------------------------------------------------------------------- the schemas
+
+
+def test_every_schema_is_strict_and_closed(business: Business) -> None:
+    schemas = tool_schemas([s.id for s in business.services])
+    assert [s["name"] for s in schemas] == [
+        "find_slots",
+        "book_appointment",
+        "find_booking",
+        "move_appointment",
+        "cancel_appointment",
+        "take_message",
+        "transfer_to_person",
+    ]
+    for schema in schemas:
+        assert schema.get("strict") is True
+        input_schema: Any = schema["input_schema"]
+        assert input_schema["additionalProperties"] is False
+        assert set(input_schema["required"]) <= set(input_schema["properties"])
+    assert schemas == tool_schemas([s.id for s in business.services])  # stable for the cache
+    json.dumps(schemas)
+
+
+def test_the_service_enum_is_the_business_services(tools: Toolbox) -> None:
+    find_slots: Any = tools.schemas()[0]["input_schema"]
+    assert find_slots["properties"]["service"]["enum"][0] == "puncture-repair"
+    assert len(find_slots["properties"]["service"]["enum"]) == 8
+
+
+# ---------------------------------------------------------------------------- happy paths
+
+
+def test_find_slots_lists_free_times_with_the_price(tools: Toolbox) -> None:
+    data = ok(tools, "find_slots", service="basic-service", date="2026-12-10")
+    assert data["day"] == "Thursday 10 December" and data["price"] == "£45"
+    assert data["takes"] == "1 hour"
+    assert data["free_times"][:3] == ["09:00", "09:30", "10:00"]
+    later = ok(tools, "find_slots", service="Basic service", date="2026-12-10", after="15:00")
+    assert later["free_times"][0] == "15:00"
+
+
+def test_book_appointment_books_and_says_how_to_read_the_reference(
+    tools: Toolbox, store: BookingStore
+) -> None:
+    data = ok(tools, "book_appointment", **BOOKING, note="squeaky brakes")
+    assert data["booked"] is True and data["time"] == "10:00" and data["ends"] == "11:00"
+    reference = data["reference"]
+    assert data["reference_spoken"] == " ".join(reference.replace("-", ""))
+    assert data["phone"] == "07700 900123"
+    assert data["confirmation_text"] == "will be sent to 07700 900123"
+    [booking] = store.bookings()
+    assert booking.reference == reference and booking.call_id == "call-1"
+    assert booking.note == "squeaky brakes"
+    assert tools.done == [f"booked {reference}"]
+
+
+def test_find_move_and_cancel_by_phone_and_reference(tools: Toolbox, store: BookingStore) -> None:
+    reference = ok(tools, "book_appointment", **BOOKING)["reference"]
+    found = ok(tools, "find_booking", phone="+44 7700 900123")
+    assert [b["reference"] for b in found["bookings"]] == [reference]
+    moved = ok(
+        tools,
+        "move_appointment",
+        reference=reference.lower(),
+        phone=PHONE,
+        date="2026-12-11",
+        time="14:30",
+    )
+    assert moved["moved"] is True and moved["day"] == "Friday 11 December"
+    cancelled = ok(tools, "cancel_appointment", reference=reference[3:], phone=PHONE)
+    assert cancelled["cancelled"] is True
+    assert store.bookings() == []
+    assert (
+        ok(tools, "find_booking", phone=PHONE)["note"] == "No upcoming bookings for 07700 900123."
+    )
+
+
+def test_take_message_keeps_it_for_the_workshop(tools: Toolbox, store: BookingStore) -> None:
+    data = ok(
+        tools,
+        "take_message",
+        name="Bea Spoke",
+        phone="01632 960555",
+        message="Is my Kestrel ready to collect?",
+    )
+    assert data["message_taken"] is True and data["call_back_on"] == "01632 960555"
+    [message] = store.messages()
+    assert message.text == "Is my Kestrel ready to collect?" and message.call_id == "call-1"
+
+
+def test_transfer_while_open_marks_the_call(tools: Toolbox) -> None:
+    data = ok(tools, "transfer_to_person", reason="complaint", summary="Unhappy with a repair.")
+    assert data["transferring"] is True and data["to"] == "the workshop desk"
+    assert tools.handover is not None
+    assert tools.handover.reason == "complaint" and tools.handover.phone == "01632 960141"
+
+
+# ---------------------------------------------------------------------------- refusals
+
+
+def test_unknown_service_lists_the_real_ones(tools: Toolbox, store: BookingStore) -> None:
+    reason = refused(tools, "book_appointment", **{**BOOKING, "service": "tyre fitting"})
+    assert reason.startswith("There's no service called 'tyre fitting'. The services are: ")
+    assert "Puncture repair" in reason and "Full service." in reason
+    assert nothing_changed(store)
+
+
+@pytest.mark.parametrize("bad", ["10/12/2026", "2026-13-01", "2026-02-30", "Thursday", "tomorrow"])
+def test_a_badly_written_date_is_refused(tools: Toolbox, store: BookingStore, bad: str) -> None:
+    reason = refused(tools, "book_appointment", **{**BOOKING, "date": bad})
+    assert reason == "Dates must be YYYY-MM-DD, like 2026-12-10."
+    assert nothing_changed(store)
+
+
+def test_a_past_date_is_refused_with_today(tools: Toolbox, store: BookingStore) -> None:
+    reason = refused(tools, "book_appointment", **{**BOOKING, "date": "2026-12-01"})
+    assert reason == "That date has passed. Today is Tuesday 8 December 2026."
+    assert nothing_changed(store)
+
+
+def test_a_far_date_is_refused_with_the_last_day(tools: Toolbox) -> None:
+    reason = refused(tools, "find_slots", service="basic-service", date="2027-02-01")
+    assert reason == "Bookings can be made up to 28 days ahead, so up to Tuesday 5 January 2027."
+
+
+def test_a_closed_day_is_refused_and_the_next_free_day_offered(tools: Toolbox) -> None:
+    result = tools.run("find_slots", {"service": "basic-service", "date": "2026-12-25"})
+    assert not result.ok
+    assert result.data["error"] == "The workshop is closed on Friday 25 December (Christmas Day)."
+    assert result.data["next_free_day"] == "2026-12-27"
+    assert result.data["next_free_day_name"] == "Sunday 27 December"
+
+
+@pytest.mark.parametrize(
+    ("bad", "reason"),
+    [
+        ("10am", "The time must be 24-hour HH:MM, like 14:30."),
+        ("25:00", "The time must be 24-hour HH:MM, like 14:30."),
+        ("10:15", "Appointments start on the hour or half hour."),
+        ("08:00", "On Thursday the workshop opens at 09:00."),
+        ("17:30", "Basic service takes 1 hour, so the latest start on Thursday is 17:00."),
+    ],
+)
+def test_a_bad_time_is_refused_with_why(
+    tools: Toolbox, store: BookingStore, bad: str, reason: str
+) -> None:
+    assert refused(tools, "book_appointment", **{**BOOKING, "time": bad}) == reason
+    assert nothing_changed(store)
+
+
+def test_a_time_inside_the_notice_is_refused(tools: Toolbox) -> None:
+    reason = refused(
+        tools, "book_appointment", **{**BOOKING, "date": "2026-12-08", "time": "11:00"}
+    )
+    assert reason == "Bookings need at least 60 minutes' notice. The earliest start today is 11:30."
+
+
+def test_a_taken_slot_offers_the_nearest_free_times(tools: Toolbox) -> None:
+    ok(tools, "book_appointment", **BOOKING)
+    ok(tools, "book_appointment", **{**BOOKING, "name": "Callum Freewheel"})
+    result = tools.run("book_appointment", {**BOOKING, "name": "Bea Spoke"})
+    assert not result.ok
+    assert result.data["error"].startswith("That time is already booked.")
+    assert result.data["free_times"] == ["09:00", "11:00"]
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "Unknown", "the caller", "N/A", "12345"])
+def test_a_missing_or_placeholder_name_is_refused(
+    tools: Toolbox, store: BookingStore, bad: str
+) -> None:
+    assert (
+        refused(tools, "book_appointment", **{**BOOKING, "name": bad})
+        == "I need the caller's name."
+    )
+    assert nothing_changed(store)
+
+
+def test_a_missing_argument_is_refused(tools: Toolbox, store: BookingStore) -> None:
+    args = {k: v for k, v in BOOKING.items() if k != "phone"}
+    assert refused(tools, "book_appointment", **args) == "Missing 'phone'."
+    assert refused(tools, "book_appointment", **{**BOOKING, "name": None}) == "Missing 'name'."
+    assert nothing_changed(store)
+
+
+@pytest.mark.parametrize("bad", ["555 0100", "0770090012", "+1 415 555 0100", "my mobile"])
+def test_a_phone_that_isnt_a_uk_number_is_refused(
+    tools: Toolbox, store: BookingStore, bad: str
+) -> None:
+    reason = refused(tools, "book_appointment", **{**BOOKING, "phone": bad})
+    assert reason == "That doesn't look like a UK phone number. Please check it with the caller."
+    assert nothing_changed(store)
+
+
+def test_an_argument_of_the_wrong_type_is_refused(tools: Toolbox) -> None:
+    assert refused(tools, "find_slots", service="basic-service", date=20261210) == (
+        "'date' must be text."
+    )
+
+
+def test_an_extra_argument_is_refused(tools: Toolbox, store: BookingStore) -> None:
+    reason = refused(tools, "book_appointment", **BOOKING, colour="red")
+    assert reason == "Unexpected argument 'colour'."
+    assert nothing_changed(store)
+
+
+def test_a_wrong_reference_or_phone_finds_nothing(tools: Toolbox) -> None:
+    reference = ok(tools, "book_appointment", **BOOKING)["reference"]
+    reason = "There's no booking with that reference and phone number."
+    assert refused(tools, "cancel_appointment", reference=reference, phone="07700 900999") == reason
+    assert refused(tools, "cancel_appointment", reference="QB-1", phone=PHONE) == (
+        "Booking references look like QB-12345."
+    )
+
+
+def test_a_change_inside_two_hours_says_to_take_a_message(tools: Toolbox) -> None:
+    reference = ok(tools, "book_appointment", **{**BOOKING, "date": "2026-12-08", "time": "12:00"})[
+        "reference"
+    ]
+    reason = refused(tools, "cancel_appointment", reference=reference, phone=PHONE)
+    assert reason == (
+        "That appointment is less than 2 hours away, so it can't be changed now. "
+        "Offer to take a message for the workshop instead."
+    )
+
+
+def test_an_empty_message_is_refused(tools: Toolbox, store: BookingStore) -> None:
+    reason = refused(tools, "take_message", name="Bea Spoke", phone=PHONE, message="  ")
+    assert reason == "The message is empty. Ask the caller what they'd like to say."
+    assert nothing_changed(store)
+
+
+def test_transfer_outside_hours_says_when_it_opens_and_to_take_a_message(
+    store: BookingStore, clock: FixedClock
+) -> None:
+    clock.at = london(2026, 12, 8, 19, 30)
+    tools = Toolbox(store)
+    reason = refused(
+        tools, "transfer_to_person", reason="asked for a person", summary="Wants Megan."
+    )
+    assert reason == (
+        "Nobody is in the workshop now. The workshop opens again on Wednesday 9 December at 09:00. "
+        "Offer to take a message instead."
+    )
+    assert tools.handover is None
+
+
+def test_transfer_with_an_unknown_reason_is_refused(tools: Toolbox) -> None:
+    reason = refused(tools, "transfer_to_person", reason="bored", summary="x")
+    assert reason == f"The reason must be one of: {', '.join(HANDOVER_REASONS)}."
+    assert tools.handover is None
+
+
+def test_an_unknown_tool_or_non_object_arguments_are_refused(tools: Toolbox) -> None:
+    assert tools.run("delete_everything", {}).data == {
+        "error": "There's no tool called 'delete_everything'."
+    }
+    assert tools.run("find_slots", ["basic-service"]).data == {
+        "error": "The arguments must be a JSON object."
+    }
+
+
+def test_refusals_dont_record_anything_done(tools: Toolbox) -> None:
+    refused(tools, "book_appointment", **{**BOOKING, "time": "10:15"})
+    assert tools.done == []
+
+
+def test_times_with_one_digit_hours_are_read(tools: Toolbox, store: BookingStore) -> None:
+    ok(tools, "book_appointment", **{**BOOKING, "time": "9:30"})
+    assert store.bookings()[0].start == time(9, 30)

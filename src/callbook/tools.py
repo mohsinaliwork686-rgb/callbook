@@ -1,0 +1,442 @@
+"""The seven tools the model can ask for: their schemas, a check of every argument, and running
+them against the store.
+
+The schemas are strict, so the API keeps Claude's arguments to them, but every argument is
+checked again here: a fake or another model isn't held to the schema, and the schema can't know
+the calendar. A refusal comes back as an error result whose reason the model can say to the
+caller as it is (plan, section 5d)."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import date, time, timedelta
+from typing import Any
+
+from anthropic.types import ToolParam
+
+from callbook.business import Business, Refused, Service, format_day
+from callbook.store import Booking, BookingStore, SlotTaken, TooLate, format_phone, normalize_phone
+
+HANDOVER_REASONS = (
+    "asked for a person",
+    "complaint",
+    "emergency",
+    "not covered by the notes",
+    "other",
+)
+
+_PLACEHOLDER_NAMES = {
+    "",
+    "unknown",
+    "caller",
+    "the caller",
+    "customer",
+    "the customer",
+    "anonymous",
+    "n/a",
+    "na",
+    "none",
+    "no name",
+    "not given",
+    "not provided",
+    "name",
+}
+_TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_REFERENCE = re.compile(r"(?:QB)?[\s-]*(\d{5})")
+
+
+class ToolRefusal(Exception):
+    def __init__(self, reason: str, **extra: Any) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.extra = extra
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    ok: bool
+    data: dict[str, Any]
+
+    def to_json(self) -> str:
+        return json.dumps(self.data, ensure_ascii=False)
+
+
+@dataclass(frozen=True)
+class HandOver:
+    reason: str
+    summary: str
+    to: str
+    phone: str
+
+
+@dataclass
+class Toolbox:
+    """The tools for one call. Remembers a requested hand-over and what was done."""
+
+    store: BookingStore
+    call_id: str | None = None
+    handover: HandOver | None = None
+    done: list[str] = field(default_factory=list)
+
+    @property
+    def business(self) -> Business:
+        return self.store.business
+
+    def schemas(self) -> list[ToolParam]:
+        return tool_schemas([s.id for s in self.store.business.services])
+
+    def run(self, name: str, arguments: object) -> ToolResult:
+        handler = getattr(self, f"_tool_{name}", None)
+        if handler is None:
+            return ToolResult(False, {"error": f"There's no tool called {name!r}."})
+        if not isinstance(arguments, dict):
+            return ToolResult(False, {"error": "The arguments must be a JSON object."})
+        try:
+            data: dict[str, Any] = handler(_Args(arguments))
+        except ToolRefusal as refusal:
+            return ToolResult(False, {"error": refusal.reason, **refusal.extra})
+        except TooLate as refusal:
+            return ToolResult(
+                False,
+                {"error": refusal.reason + " Offer to take a message for the workshop instead."},
+            )
+        except SlotTaken as refusal:
+            return ToolResult(
+                False,
+                {
+                    "error": refusal.reason,
+                    "free_times": [f"{t:%H:%M}" for t in refusal.alternatives],
+                },
+            )
+        except Refused as refusal:
+            return ToolResult(False, {"error": refusal.reason})
+        return ToolResult(True, data)
+
+    # ------------------------------------------------------------------ the tools
+
+    def _tool_find_slots(self, args: _Args) -> dict[str, Any]:
+        service = self._service(args.text("service"))
+        day = self._day(args.text("date"))
+        after = self._time(args.optional_text("after"), field_name="'after' time")
+        args.no_others()
+        now = self.store.clock.now()
+        try:
+            self.business.check_day(day, now)
+        except Refused as refused:
+            raise ToolRefusal(refused.reason, **self._next_free(service, day)) from None
+        free = self.store.free_starts(service, day, after=after)
+        data: dict[str, Any] = {
+            "service": service.name,
+            "takes": service.duration_text,
+            "price": service.price_text,
+            "date": day.isoformat(),
+            "day": format_day(day),
+            "free_times": [f"{t:%H:%M}" for t in free],
+        }
+        if not free:
+            data.update(self._next_free(service, day))
+        return data
+
+    def _tool_book_appointment(self, args: _Args) -> dict[str, Any]:
+        service = self._service(args.text("service"))
+        day = self._day(args.text("date"))
+        start = self._required_time(args.text("time"))
+        name = self._name(args.text("name"))
+        phone = self._phone(args.text("phone"))
+        note = args.optional_text("note") or ""
+        args.no_others()
+        booking = self.store.book(
+            service, day, start, name=name, phone=phone, note=note, call_id=self.call_id
+        )
+        self.done.append(f"booked {booking.reference}")
+        return {
+            "booked": True,
+            **self._describe(booking, service),
+            "confirmation_text": f"will be sent to {format_phone(booking.phone)}",
+        }
+
+    def _tool_find_booking(self, args: _Args) -> dict[str, Any]:
+        phone = self._phone(args.text("phone"))
+        args.no_others()
+        found = self.store.find(phone)
+        data: dict[str, Any] = {
+            "bookings": [self._describe(b, self._service_of(b)) for b in found[:5]]
+        }
+        if not found:
+            data["note"] = f"No upcoming bookings for {format_phone(phone)}."
+        return data
+
+    def _tool_move_appointment(self, args: _Args) -> dict[str, Any]:
+        reference = self._reference(args.text("reference"))
+        phone = self._phone(args.text("phone"))
+        day = self._day(args.text("date"))
+        start = self._required_time(args.text("time"))
+        args.no_others()
+        booking = self.store.move(reference, phone, day, start)
+        self.done.append(f"moved {booking.reference}")
+        return {"moved": True, **self._describe(booking, self._service_of(booking))}
+
+    def _tool_cancel_appointment(self, args: _Args) -> dict[str, Any]:
+        reference = self._reference(args.text("reference"))
+        phone = self._phone(args.text("phone"))
+        args.no_others()
+        booking = self.store.cancel(reference, phone)
+        self.done.append(f"cancelled {booking.reference}")
+        return {"cancelled": True, **self._describe(booking, self._service_of(booking))}
+
+    def _tool_take_message(self, args: _Args) -> dict[str, Any]:
+        name = self._name(args.text("name"))
+        phone = self._phone(args.text("phone"))
+        text = args.text("message").strip()
+        args.no_others()
+        if not text:
+            raise ToolRefusal("The message is empty. Ask the caller what they'd like to say.")
+        if len(text) > 1000:
+            raise ToolRefusal("The message is too long. Keep it to the main points.")
+        message = self.store.take_message(name, phone, text, call_id=self.call_id)
+        self.done.append(f"message {message.id}")
+        return {
+            "message_taken": True,
+            "message_id": message.id,
+            "for": "the workshop",
+            "call_back_on": format_phone(message.phone),
+        }
+
+    def _tool_transfer_to_person(self, args: _Args) -> dict[str, Any]:
+        reason = args.text("reason").strip().lower()
+        summary = args.text("summary").strip()
+        args.no_others()
+        if reason not in HANDOVER_REASONS:
+            raise ToolRefusal(f"The reason must be one of: {', '.join(HANDOVER_REASONS)}.")
+        now = self.store.clock.now()
+        business = self.business
+        if not business.is_open(now):
+            opens = business.next_opening(now)
+            when = (
+                f" The workshop opens again on {format_day(opens.date())} at {opens:%H:%M}."
+                if opens
+                else ""
+            )
+            raise ToolRefusal(
+                f"Nobody is in the workshop now.{when} Offer to take a message instead."
+            )
+        self.handover = HandOver(reason, summary, business.handover_to, business.handover_phone)
+        self.done.append(f"handover ({reason})")
+        return {
+            "transferring": True,
+            "to": business.handover_to,
+            "next": f"Tell the caller you're putting them through to {business.handover_to} "
+            "now, in one short sentence. Don't ask anything else.",
+        }
+
+    # ------------------------------------------------------------------ checking arguments
+
+    def _service(self, text: str) -> Service:
+        service = self.business.service(text)
+        if service is None:
+            names = ", ".join(s.name for s in self.business.services)
+            raise ToolRefusal(f"There's no service called {text!r}. The services are: {names}.")
+        return service
+
+    def _service_of(self, booking: Booking) -> Service:
+        service = self.business.service(booking.service)
+        if service is None:  # a booking for a service since removed from the notes
+            raise ToolRefusal("That booking is for a service the workshop no longer offers.")
+        return service
+
+    def _day(self, text: str) -> date:
+        text = text.strip()
+        try:
+            if not _DATE.fullmatch(text):
+                raise ValueError(text)
+            return date.fromisoformat(text)
+        except ValueError:
+            raise ToolRefusal("Dates must be YYYY-MM-DD, like 2026-12-10.") from None
+
+    def _time(self, text: str | None, *, field_name: str = "time") -> time | None:
+        if text is None or not text.strip():
+            return None
+        match = _TIME.fullmatch(text.strip())
+        if not match:
+            raise ToolRefusal(f"The {field_name} must be 24-hour HH:MM, like 14:30.")
+        return time(int(match[1]), int(match[2]))
+
+    def _required_time(self, text: str) -> time:
+        start = self._time(text)
+        if start is None:
+            raise ToolRefusal("The time must be 24-hour HH:MM, like 14:30.")
+        return start
+
+    def _name(self, text: str) -> str:
+        name = " ".join(text.split())
+        if name.lower() in _PLACEHOLDER_NAMES or not any(ch.isalpha() for ch in name):
+            raise ToolRefusal("I need the caller's name.")
+        if len(name) > 80:
+            raise ToolRefusal("That name is too long. Ask the caller for their name.")
+        return name
+
+    def _phone(self, text: str) -> str:
+        digits = normalize_phone(text)
+        if digits is None:
+            raise ToolRefusal(
+                "That doesn't look like a UK phone number. Please check it with the caller."
+            )
+        return digits
+
+    def _reference(self, text: str) -> str:
+        match = _REFERENCE.fullmatch(text.strip().upper())
+        if not match:
+            raise ToolRefusal("Booking references look like QB-12345.")
+        return f"QB-{match[1]}"
+
+    def _next_free(self, service: Service, day: date) -> dict[str, Any]:
+        after = max(day, self.business.today(self.store.clock.now()) - timedelta(days=1))
+        nxt = self.store.next_free_day(service, after)
+        if nxt is None:
+            return {}
+        return {"next_free_day": nxt.isoformat(), "next_free_day_name": format_day(nxt)}
+
+    def _describe(self, booking: Booking, service: Service) -> dict[str, Any]:
+        return {
+            "reference": booking.reference,
+            "reference_spoken": " ".join(booking.reference.replace("-", "")),
+            "service": service.name,
+            "date": booking.day.isoformat(),
+            "day": format_day(booking.day),
+            "time": f"{booking.start:%H:%M}",
+            "ends": f"{booking.ends:%H:%M}",
+            "price": service.price_text,
+            "name": booking.name,
+            "phone": format_phone(booking.phone),
+        }
+
+
+class _Args:
+    """The model's arguments, read one at a time, so anything left over can be refused."""
+
+    def __init__(self, raw: dict[str, Any]) -> None:
+        self.raw = raw
+        self.used: set[str] = set()
+
+    def text(self, key: str) -> str:
+        self.used.add(key)
+        value = self.raw.get(key)
+        if value is None:
+            raise ToolRefusal(f"Missing {key!r}.")
+        if not isinstance(value, str):
+            raise ToolRefusal(f"{key!r} must be text.")
+        return value
+
+    def optional_text(self, key: str) -> str | None:
+        if self.raw.get(key) is None:
+            self.used.add(key)
+            return None
+        return self.text(key)
+
+    def no_others(self) -> None:
+        extra = sorted(set(self.raw) - self.used)
+        if extra:
+            raise ToolRefusal(f"Unexpected argument {extra[0]!r}.")
+
+
+# ---------------------------------------------------------------------------- schemas
+
+
+def tool_schemas(service_ids: list[str]) -> list[ToolParam]:
+    """The tool definitions sent to the model, in a fixed order so the prompt cache holds."""
+    service = {
+        "type": "string",
+        "enum": service_ids,
+        "description": "The workshop service's id, from the business notes.",
+    }
+    day = {"type": "string", "format": "date", "description": "The date, YYYY-MM-DD."}
+    clock = {"type": "string", "description": "24-hour HH:MM, like 14:30."}
+    phone = {"type": "string", "description": "The caller's UK phone number."}
+    reference = {"type": "string", "description": "The booking reference, like QB-12345."}
+
+    def tool(name: str, description: str, props: dict[str, Any], required: list[str]) -> ToolParam:
+        return {
+            "name": name,
+            "description": description,
+            "strict": True,
+            "input_schema": {
+                "type": "object",
+                "properties": props,
+                "required": required,
+                "additionalProperties": False,
+            },
+        }
+
+    return [
+        tool(
+            "find_slots",
+            "Free start times for a workshop service on one day. Always use this before offering "
+            "a time; never offer a time it didn't return. If the day has nothing free, the result "
+            "says the next day that has.",
+            {
+                "service": service,
+                "date": day,
+                "after": {**clock, "description": "Only times from this one on, HH:MM."},
+            },
+            ["service", "date"],
+        ),
+        tool(
+            "book_appointment",
+            "Book a workshop appointment. Only after the caller has agreed the service, day and "
+            "time, and you have read back their name and phone number.",
+            {
+                "service": service,
+                "date": day,
+                "time": clock,
+                "name": {"type": "string", "description": "The caller's name."},
+                "phone": phone,
+                "note": {"type": "string", "description": "Anything the mechanic should know."},
+            },
+            ["service", "date", "time", "name", "phone"],
+        ),
+        tool(
+            "find_booking",
+            "Upcoming bookings made with a phone number, for a caller who wants to move or cancel "
+            "but doesn't know the reference.",
+            {"phone": phone},
+            ["phone"],
+        ),
+        tool(
+            "move_appointment",
+            "Move a booking to a new day and time. Check the new time with find_slots first.",
+            {"reference": reference, "phone": phone, "date": day, "time": clock},
+            ["reference", "phone", "date", "time"],
+        ),
+        tool(
+            "cancel_appointment",
+            "Cancel a booking, after the caller has confirmed which one.",
+            {"reference": reference, "phone": phone},
+            ["reference", "phone"],
+        ),
+        tool(
+            "take_message",
+            "Leave a message for the workshop to call the caller back.",
+            {
+                "name": {"type": "string", "description": "The caller's name."},
+                "phone": phone,
+                "message": {"type": "string", "description": "What the caller wants, briefly."},
+            },
+            ["name", "phone", "message"],
+        ),
+        tool(
+            "transfer_to_person",
+            "Put the caller through to a person at the workshop. Only works while the shop is "
+            "open; otherwise take a message.",
+            {
+                "reason": {"type": "string", "enum": list(HANDOVER_REASONS)},
+                "summary": {
+                    "type": "string",
+                    "description": "One sentence for the person taking the call.",
+                },
+            },
+            ["reason", "summary"],
+        ),
+    ]

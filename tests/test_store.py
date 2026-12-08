@@ -269,13 +269,17 @@ def test_messages_are_kept_with_a_normalised_number(store: BookingStore) -> None
         ("+44 (0)7700 900123", "07700900123"),
         ("0044 1632 960140", "01632960140"),
         ("(01632) 960140", "01632960140"),
+        ("016977 4321", "0169774321"),
+        ("0800 123456", "0800123456"),
     ],
 )
 def test_uk_numbers_are_normalised(text: str, digits: str) -> None:
     assert normalize_phone(text) == digits
 
 
-@pytest.mark.parametrize("text", ["", "12345", "07700 9001", "+1 555 010 0199", "077OO 900123"])
+@pytest.mark.parametrize(
+    "text", ["", "12345", "07700 9001", "0770090012", "+1 555 010 0199", "077OO 900123"]
+)
 def test_things_that_arent_uk_numbers_are_rejected(text: str) -> None:
     assert normalize_phone(text) is None
 

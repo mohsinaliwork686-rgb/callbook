@@ -130,7 +130,9 @@ class OutboxText:
 # ---------------------------------------------------------------------------- phone numbers
 
 _PHONE_JUNK = re.compile(r"[\s\-().]")
-_UK_PHONE = re.compile(r"0\d{9,10}")
+# Eleven digits, or ten for a few 01 area codes and 0800 numbers. A ten-digit 07 number is a
+# mobile with a digit missing, which is exactly the mistake to catch on a phone line.
+_UK_PHONE = re.compile(r"0\d{10}|01\d{8}|0800\d{6}")
 
 
 def normalize_phone(text: str) -> str | None:
