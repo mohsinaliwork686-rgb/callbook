@@ -430,6 +430,22 @@ CI: ruff check, ruff format --check, mypy strict, pytest on Python 3.12, 3.13 an
   sound, outcomes and cost measured; endpointing tuned; the README with the results first; a demo
   video from the browser.
 
+
+*Tuesday 8 December, as built:* everything on Tuesday's list, plus the parts of Wednesday that
+need no network: audio.py, listen.py's turn detection with a replay fake, and speak.py's sentence
+splitting with a fake voice. Still for Wednesday: the Deepgram WebSocket clients, session.py,
+the web app, the 30 scripted calls and the full-call tests. What changed on the way:
+
+- **Phone numbers:** a ten-digit number starting 07 is refused. UK mobiles have eleven digits, so
+  ten means a digit was lost, which is exactly the mishearing to catch on a phone line; ten digits
+  are accepted only for the few 01 area codes and 0800 numbers that have them.
+- **Text from two model responses in one turn** ("Let me check." then, after a tool, "I have nine
+  or ten.") ran together as "check.I have"; the engine now keeps a space between them, or the
+  sentence splitter would have held the first sentence back.
+- **Twilio:** the trial blocks `<Stream>` and `<Dial><Number>`, found on its "try out voice" page
+  after the plan's first draft of 5a; 5a and 5h already say so.
+- **The μ-law code matches `audioop` byte for byte** on all 65,536 sample values and all 256
+  codes (checked on Python 3.12, where `audioop` still exists).
 ## 10. Risks
 
 | Risk | What I'll do |
