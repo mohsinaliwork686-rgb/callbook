@@ -1,0 +1,55 @@
+{
+  "id": "demo-full-service",
+  "description": "A caller asks for a full service on Sunday afternoon, takes Thursday morning instead, books it, and asks about e-bike batteries.",
+  "now": "2026-12-08T10:10:00",
+  "turns": [
+    {
+      "caller": "Hi, I'd like to book my bike in for a full service. Have you got anything this Sunday afternoon?",
+      "replies": [
+        {"tools": [{"name": "find_slots", "input": {"service": "full-service", "date": "2026-12-13", "after": "12:00"}}]},
+        {"say": "A full service takes two and a half hours, so on Sunday the latest start is half past one. I could do one o'clock or half past one. Would either of those work?"}
+      ]
+    },
+    {
+      "caller": "That's a bit early for me. What about Thursday morning instead?",
+      "replies": [
+        {"tools": [{"name": "find_slots", "input": {"service": "full-service", "date": "2026-12-10"}}]},
+        {"say": "On Thursday morning I have nine, half past nine or ten. Which would you like?"}
+      ]
+    },
+    {
+      "caller": "Half nine, please. It's Ada Sprocket, and my number is 07700 900123.",
+      "replies": [
+        {"say": "Just to check: a full service on Thursday the tenth at half past nine, for Ada Sprocket, on 0 7 7 0 0, 9 0 0, 1 2 3. Shall I book that?"}
+      ]
+    },
+    {
+      "caller": "Yes, please.",
+      "replies": [
+        {"tools": [{"name": "book_appointment", "input": {"service": "full-service", "date": "2026-12-10", "time": "09:30", "name": "Ada Sprocket", "phone": "07700 900123"}}]},
+        {"say": "You're booked in. Your reference is Q B 1 0 0 0 1, and you'll get a text to confirm it. It's ninety-five pounds, paid when you collect. Is there anything else?"}
+      ]
+    },
+    {
+      "caller": "Actually, do you fix e-bike batteries too?",
+      "replies": [
+        {"say": "We don't repair e-bike motors or batteries ourselves. We send them back to the maker under warranty. Anything else I can help with?"}
+      ]
+    },
+    {
+      "caller": "No, that's everything. Thanks!",
+      "replies": [
+        {"say": "Thanks for calling Quillbrook Cycles. See you on Thursday!"}
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {"service": "full-service", "date": "2026-12-10", "time": "09:30", "name": "Ada Sprocket", "phone": "07700 900123"}
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "booked"
+  }
+}
