@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv*/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+.env.local
+*.egg-info/
+build/
+dist/
+# The booking store and call log written while trying things out.
+*.db
+*.db-wal
+*.db-shm

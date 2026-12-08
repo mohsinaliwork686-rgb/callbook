@@ -1,0 +1,58 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "callbook"
+version = "0.1.0"
+description = "An AI phone receptionist for a small workshop: answers from the business's notes, books appointments that can't clash, takes messages, and hands over to a person."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Mohsin Ali" }]
+keywords = ["voice-agent", "ai-receptionist", "claude", "deepgram", "twilio"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Communications :: Telephony",
+]
+dependencies = [
+  # The Claude adapter, and the SDK's types for the conversation history.
+  "anthropic>=2.16",
+  # The shop's time zone on systems without a zone database (Windows, slim containers).
+  "tzdata",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9", "ruff>=0.17", "mypy>=2.4"]
+
+[project.scripts]
+callbook = "callbook.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/mohsinaliwork686-rgb/callbook"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/callbook"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["callbook"]
+
+[tool.mypy]
+strict = true
+packages = ["callbook"]
+mypy_path = "src"
