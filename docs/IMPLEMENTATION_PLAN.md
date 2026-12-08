@@ -1,0 +1,444 @@
+# callbook: implementation plan
+
+Written on Tuesday 8 December 2026, before any code. To be built on 8, 9 and 10 December.
+
+> An AI receptionist that answers the phone, books the appointment, and knows when to pass the
+> call to a person.
+
+## 1. Problem
+
+A small workshop misses calls. The mechanic is under a bike with oily hands, the phone rings, and
+the caller either leaves a vague voicemail or rings the next shop. Most of those calls are the
+same five things: are you open, how much is a service, can I book one, can I move my booking, and
+can someone call me back.
+
+A voice agent can take those calls. The hard parts aren't the language model:
+
+- **Speed.** A pause of more than about a second on a phone line feels broken. Hearing the end of
+  the sentence, transcribing it, the model's first words and the first sound of the reply all add
+  delay, so every step has to stream.
+- **Bookings that are actually right.** The model must never invent a free time, and two callers
+  must never get the same slot, even when they ring at the same moment.
+- **Knowing when to stop.** Stock questions, repair status, complaints, emergencies: things the
+  business never wrote down. The receptionist has to say so and take a message or put the call
+  through, not improvise an answer.
+
+callbook is that receptionist for one made-up business. It answers from the business's own notes,
+books, moves and cancels workshop appointments in a SQLite calendar that can't double-book, takes
+messages, hands over to a person, and logs every call with its transcript, tool calls, timings and
+cost. You can talk to it from a browser microphone; a Twilio phone line is supported but optional.
+How fast it answers, how often a scripted call ends in the right booking or hand-over, and what a
+call costs are measured, not claimed.
+
+## 2. What version one does not have
+
+- **One business, one language (English), inbound calls only.** No outbound or sales calls, no
+  multi-location calendars, no call centre features (queues, IVR menus, call recording).
+- **No real text messages by default.** Confirmations go into an `outbox` table with the exact
+  text that would be sent. Sending SMS through Twilio is a later step (a trial account can only text
+  verified numbers anyway).
+- **No payments, deposits or card details** over the phone.
+- **No staff accounts.** A demo token protects the browser demo and the calls page.
+- **No audio is stored.** The call log keeps the transcript, not the recording.
+- **No live phone line without an upgraded Twilio account.** Twilio's trial blocks `<Stream>`
+  (section 5h), so the phone path is built to Twilio's documented messages and tested with replayed
+  ones; the browser demo is the way to try it.
+
+## 3. What it does
+
+```
+  caller (browser microphone, or a phone call through Twilio)
+        |  20 ms audio chunks over a WebSocket
+        v
+  audio.py   one format: 16-bit PCM mono (phone μ-law 8 kHz decoded, browser 16 kHz)
+        |
+        v
+  listen.py  streams audio to Deepgram; interim words while the caller speaks;
+             "the caller finished" from speech_final / UtteranceEnd; "the caller started
+             talking" while the receptionist speaks = barge-in
+        |  the caller's sentence
+        v
+  brain.py   Claude Haiku 5.5, streaming, with the business notes and seven tools
+        |      find_slots, book_appointment, find_booking, move_appointment,
+        |      cancel_appointment, take_message, transfer_to_person
+        |      tools.py checks every argument, store.py does the work in SQLite
+        |  text, as it arrives
+        v
+  speak.py   cuts the text into sentences, streams each to Deepgram Aura as soon as it is
+             complete, sends audio back to the caller; on barge-in: stop the model, stop the
+             speech, clear the caller's buffer (Twilio "clear")
+        |
+        v
+  calls.py   every call: transcript, tool calls, model calls, timings per stage, tokens, cost
+
+  web/       the browser demo page, Twilio's webhook and media WebSocket, and a page listing calls
+```
+
+What a user types, on day one, with no keys:
+
+```sh
+callbook chat --fake            # a scripted call through the real engine, tools and store
+callbook chat                   # talk to it in text, with Claude (needs ANTHROPIC_API_KEY)
+callbook calls                  # the call log
+callbook show <call id>         # one call: transcript, tools, timings, cost
+```
+
+## 4. Primers
+
+Short notes on the ideas this project rests on, for anyone reading the code to learn from it.
+
+### 4a. A voice agent is an agent loop with ears and a mouth
+
+Three services in a loop. **Speech-to-text** (STT) turns the caller's voice into words. A
+**language model** decides what to say and which tool to use. **Text-to-speech** (TTS) turns the
+reply into a voice. Then it listens again. The model never books anything itself: it asks for a
+tool call (`find_slots`, `book_appointment`), my code checks the arguments and does it, and the
+result goes back to the model, which then answers. That inner loop is the same as in agent-trace.
+
+### 4b. Time to first sound
+
+The number that matters is how long the caller waits between finishing their sentence and hearing
+the reply start. It is a sum:
+
+1. **End-of-speech wait.** STT can't know the caller has finished until there has been some
+   silence. That silence is a setting (Deepgram's `endpointing`, in milliseconds).
+2. **The final transcript** arriving after the silence.
+3. **The model's first words** (time to first token), plus any tool calls before them.
+4. **The first sentence being complete**, so TTS has something worth speaking.
+5. **TTS's first audio**, and the network back to the caller.
+
+So nothing waits for a whole step to finish. The transcript streams while the person speaks, the
+model's reply streams word by word, and speech starts on the first complete sentence while the
+model is still writing the second. Steps 2 to 5 are measured separately in the call log; step 1 is
+the configured wait.
+
+### 4c. Turn-taking and barge-in
+
+**Turn-taking** is deciding the caller has finished. Too eager and it cuts people off mid-thought
+("I'd like to book... um... a service"); too slow and it feels laggy. Deepgram sends interim words
+while the caller speaks, marks a result `speech_final` when it detects a pause of `endpointing`
+milliseconds, and can send a separate `UtteranceEnd` message after a longer gap in words
+(`utterance_end_ms`, at least 1,000 ms), which still fires when background noise stops
+`speech_final` from triggering. Deepgram's own guidance: act on `speech_final`; if an
+`UtteranceEnd` arrives without one, act on it with the last transcript.
+
+**Barge-in** is the caller talking over the receptionist. It should stop at once and listen: stop
+the model's stream (so no more text is generated or billed), stop the TTS, and tell the phone side
+to drop audio it has buffered but not yet played (Twilio's `clear` message). What the caller
+actually heard, not what the model wrote, goes into the conversation history.
+
+### 4d. How phone audio reaches code
+
+Twilio answers the call, reads TwiML from my webhook (`<Connect><Stream url="wss://..."/>`), and
+opens a WebSocket to my server. Over it come JSON messages: `connected`, `start` (with the
+`streamSid` and the media format, always μ-law at 8,000 Hz mono), then `media` messages whose
+`payload` is base64 μ-law audio, `mark` when audio I sent has finished playing, and `stop`. I send
+back `media` messages with the same `streamSid` and base64 μ-law with no file header, `mark`
+messages to know when playback reached a point, and `clear` to drop buffered audio.
+
+**μ-law** is how phone networks squeeze 16-bit samples into 8 bits: a logarithmic curve that keeps
+more precision for quiet sounds. 8,000 samples a second, one byte each, so 20 ms of audio is 160
+bytes. Converting is a table lookup each way (ITU-T G.711). Python 3.13 removed the `audioop`
+module that used to do it, so audio.py does it itself, and a test checks it against `audioop` where
+that still exists (Python 3.12).
+
+### 4e. Streaming a model reply with tools
+
+The Claude Messages API can stream a response as server-sent events: text arrives as small deltas,
+and a tool call arrives as a `tool_use` block whose arguments are complete when the block ends.
+The SDK's `messages.stream()` gives the text deltas and, at the end, the whole message. When the
+model stops with `stop_reason: "tool_use"`, my code runs the tools and sends the results back in
+the next request; the model then continues. Claude Haiku 5.5 thinks before answering by default
+(adaptive thinking, with `effort` as the dial), returns those thinking blocks in the message, and
+they have to be sent back unchanged with the tool results, so the conversation history keeps the
+model's content exactly as it came and is only ever appended to.
+
+### 4f. Never double-booking
+
+Two calls can ask for Thursday at 10:00 at the same moment. Checking "is it free?" and then
+inserting is a race: both checks pass, both insert. Two defences, both in SQLite:
+
+1. **A write lock around check-and-insert.** Each booking runs in a `BEGIN IMMEDIATE`
+   transaction, which takes the database's write lock at the start, so a second booking waits until
+   the first has committed and then sees it.
+2. **A constraint that makes overlap impossible to store.** Each booking also writes one row per
+   quarter hour it occupies on a workshop bench, into a table whose primary key is
+   `(day, bench, quarter)`. Two bookings holding the same bench at the same time would need two rows
+   with the same key, which the database refuses. So even a bug in the "is it free?" check can't
+   produce a double booking; it produces a refusal.
+
+### 4g. Testing without paying for every run
+
+CI never calls a paid service. Every provider sits behind a small interface (`LLM`, `Listener`,
+`Speaker`) with a fake for tests:
+
+- the **scripted LLM** plays a fixed list of model responses (text and tool calls), so the engine,
+  tools and store run for real while the model's side is fixed;
+- the **Claude adapter** is tested through the real Anthropic SDK over a mock HTTP transport that
+  returns recorded server-sent events, so the request it builds and the way it reads a streamed
+  response are checked with no network;
+- **STT and TTS** are tested by replaying recorded provider messages (Deepgram's JSON results,
+  TTS audio) in order, with their original timing when a test needs it.
+
+Thursday's real runs record those streams once, so the replay tests use real provider output.
+
+## 5. Decisions made on Tuesday
+
+### 5a. Free tiers, checked before any code
+
+Checked on 7 and 8 December 2026 on the providers' own pages:
+
+| Provider | What's free | What it means here |
+|---|---|---|
+| Deepgram | $200 credit for new accounts, no card, no expiry ([pricing](https://deepgram.com/pricing)) | streaming STT (Nova-3, $0.0048/min promo price, was $0.0077) and Aura-2 TTS ($0.030 per 1,000 characters) for every measured call |
+| Twilio | 30-day trial with free units: 75 call minutes, 100 SMS; calls only to and from up to 5 verified numbers, 10 minutes per call ([trials](https://www.twilio.com/docs/usage/trials), [try out voice](https://www.twilio.com/docs/usage/trials/try-out-voice)) | **`<Stream>` is blocked on trial accounts**, and so is `<Dial><Number>`. Media Streams appears only in the free units given after upgrading. A live phone line needs an upgraded account (section 5h) |
+| Anthropic | pay as you go; Claude Haiku 5.5 is $0.10 / $0.50 per million input / output tokens up to 100K-token prompts | about $0.002 of model per call (section 5f) |
+
+Deepgram stays the choice: one account covers STT and TTS, the credit covers every planned run
+many times over, and it accepts phone audio as it comes (μ-law, 8 kHz).
+
+### 5b. The business: Quillbrook Cycles
+
+The made-up bike shop from grounded, paperwork and tablegate, now with a workshop diary. All of it
+is fake: the phone numbers are from Ofcom's ranges reserved for drama, the postcode area doesn't
+exist, emails use `.example`.
+
+- **Quillbrook Cycles**, 14 Mill Lane, Ashworth AW1 4QB. Phone 01632 960140. Workshop desk (for
+  hand-over) 01632 960141. Four free parking spaces behind the shop.
+- **Open** Monday to Saturday 9:00 to 18:00, Sunday 10:00 to 16:00. Closed on bank holidays and on
+  25 and 26 December.
+- **Workshop:** two benches, so two jobs at once. You bring the bike at the booked time. Jobs of an
+  hour or less are done while you wait; longer ones are ready the same day.
+
+| Service | id | Bench time | Price |
+|---|---|---|---|
+| Puncture repair | `puncture-repair` | 30 min | £12 |
+| Gear tune | `gear-tune` | 45 min | £30 |
+| Brake bleed (both brakes) | `brake-bleed` | 45 min | £35 |
+| Wheel true (per wheel) | `wheel-true` | 45 min | £25 |
+| Basic service | `basic-service` | 1 h | £45 |
+| E-bike diagnostics | `ebike-diagnostics` | 1 h | £60 |
+| Chain and cassette replacement (standard parts included) | `chain-cassette` | 1 h | £85 |
+| Full service | `full-service` | 2 h 30 | £95 |
+
+Policies the receptionist answers from: parts are extra (except chain and cassette) and the
+workshop asks before fitting a part over £20; e-bikes are serviced only for the brands the shop
+sells (Tarn and Millrace), and motors and batteries go back to the maker; pay on collection by card,
+contactless or cash; moving or cancelling is free with at least 2 hours' notice; Quillbrook Club
+(£20 a year, 10% off parts and accessories, not servicing, one free safety check a year); test rides
+need photo ID. The notes deliberately **don't** cover stock, repair status, warranty claims, crash
+damage quotes or insurance, so those calls have to end in a message or a hand-over.
+
+The notes live in a TOML file (`src/callbook/data/quillbrook.toml`), so another business is a
+different file, not different code.
+
+### 5c. Booking rules
+
+- Appointments start on the hour or half hour; a job must finish by closing time.
+- Bench time is counted in quarter hours; a booking takes the first bench free for its whole time.
+- At least 60 minutes' notice; up to 28 days ahead.
+- Moving or cancelling needs 2 hours' notice. Inside that, the tool refuses and says to take a
+  message for the workshop.
+- Booking references are `QB-` and five digits (`QB-48291`). Digits only, because letters like B, D,
+  P and T are easily misheard on a phone line. A reference is only accepted together with the phone
+  number it was booked with.
+- Every booking, move and cancellation writes the confirmation text to the outbox.
+
+### 5d. Tools, and what they refuse
+
+Seven tools, each with a strict JSON schema (`strict: true`, `additionalProperties: false`, the
+service as an enum) so the API itself keeps arguments to the schema, and then checked again in
+`tools.py`, because a fake or a future model won't be held to the schema, and because the schema
+can't know the calendar. A refusal comes back as a tool error with a reason the model can say to
+the caller as it is:
+
+| Bad argument | Reason given |
+|---|---|
+| unknown service | "There's no service called 'tyre fitting'. The services are: ..." |
+| date not `YYYY-MM-DD`, or not a real date | "Dates must be YYYY-MM-DD, like 2026-12-10." |
+| a past date | "That date has passed. Today is Tuesday 8 December 2026." |
+| more than 28 days ahead | "Bookings can be made up to 28 days ahead, so up to 5 January 2027." |
+| a closed day | "The workshop is closed on Friday 25 December (Christmas Day)." |
+| time not `HH:MM`, or not on the hour or half hour | "Appointments start on the hour or half hour." |
+| outside hours, or finishing after closing | "A full service takes 2 hours 30 minutes, so the latest start on Sunday is 13:30." |
+| less than 60 minutes away | "Bookings need at least 60 minutes' notice." |
+| slot taken | "That time has just been taken. The nearest free times are 10:30 and 11:00." |
+| missing or placeholder name ("unknown", "caller") | "I need the caller's name." |
+| phone that isn't a UK number | "That doesn't look like a UK phone number. Please check it with the caller." |
+| reference and phone don't match a booking | "There's no booking with that reference and phone number." |
+| move or cancel within 2 hours | "That appointment is less than 2 hours away, so it can't be changed now. Offer to take a message for the workshop." |
+| an argument the tool doesn't have | "Unexpected argument 'colour'." |
+
+### 5e. The conversation engine
+
+- **Manual tool loop, not the SDK's tool runner.** The engine needs things the runner doesn't
+  expose: a provider-neutral interface so a scripted fake can stand in for Claude, per-stage
+  timings, and cancelling a reply halfway through on barge-in. The loop is short: stream a
+  response, yield its text as it arrives, run any tool calls, send the results back, repeat, at most
+  6 model calls per caller turn.
+- **Streaming first.** `Conversation.turn(text)` is an async generator that yields `Say` events as
+  text deltas arrive, `ToolRan` events as tools finish, and a final `TurnEnded` (with a hand-over if
+  one was asked for). The CLI prints the deltas; speak.py will turn them into sentences and audio.
+- **The greeting is fixed text from the notes**, not a model call, so the first sound of a call is
+  instant.
+- **System prompt:** how to talk on the phone (short, one question at a time, no lists or symbols,
+  times and prices said the way people say them, references read digit by digit), what to do
+  (answer only from the notes, always check free times before offering them, read the booking back
+  and get a yes before booking, take a message or put the caller through when the notes don't cover
+  it, emergencies to 999 first), then the business notes. It's two blocks: the notes, which are the
+  same for every call and cached, and a short block with today's date, the time, whether the shop is
+  open, and the dates of the next 14 days written out (`Thursday 10 December = 2026-12-10`), so the
+  model never has to do date arithmetic for "next Thursday". Both are fixed for the whole call, so
+  the history stays append-only.
+- **Hand-over:** `transfer_to_person` during opening hours marks the call for transfer and tells
+  the model to say it's putting the caller through; the turn ends with `TurnEnded(handover=...)` and
+  the phone side does the transfer. Outside hours it refuses ("nobody is in the workshop until
+  Wednesday 9:00, offer to take a message").
+- **When the model fails** (an API error, a refusal, running out of tokens, or 6 model calls without
+  an answer), the engine says a fixed line ("Sorry, I'm having trouble with that. I'll pass you to
+  the workshop.") and hands over, rather than leaving silence.
+
+### 5f. Model and cost
+
+- **Claude Haiku 5.5** (`claude-haiku-5-5`): the fast, cheap model, $0.10 / $0.50 per million input
+  / output tokens (prompts up to 100K tokens), cache reads $0.01, 5-minute cache writes $0.125.
+- **Effort `low`**, thinking left adaptive (the model can skip it on simple turns). No
+  `temperature` (Haiku 5.5 rejects non-default sampling settings). `max_tokens` 2,048: replies are a
+  sentence or two, but thinking counts toward the cap. Thursday measures `thinking: disabled`
+  against adaptive at `low` on the same calls, for latency and outcomes, before settling.
+- **Prompt caching:** a cache breakpoint on the notes block, and automatic caching of the
+  conversation so each model call in a call reads the previous one's prefix.
+- **Rough cost per call** (about 6 model calls of about 3,000 input and 100 output tokens, 1 minute
+  of caller audio, 600 characters spoken): Claude about $0.002, Deepgram STT $0.005, Aura TTS
+  $0.018, so about **$0.025 a call**, mostly TTS. Phone calls add Twilio's per-minute price. The call
+  log computes the real figure from tokens, audio seconds and characters, with the prices and their
+  date in one module (`prices.py`).
+
+### 5g. Audio formats
+
+- **Phone:** μ-law 8 kHz in, μ-law 8 kHz out. Deepgram takes μ-law at 8 kHz for STT and produces
+  it for TTS (`encoding=mulaw&sample_rate=8000`, raw with no container), so phone audio can pass
+  straight through. audio.py decodes to PCM anyway for the replay tests and for measuring.
+- **Browser:** the page captures the microphone with an AudioWorklet, downsamples to 16 kHz 16-bit
+  PCM and sends 20 ms chunks; replies come back as 16 kHz PCM (Aura `linear16`) and are played with
+  the Web Audio API.
+- **Inside:** one type, a chunk of 16-bit little-endian PCM mono with its sample rate.
+
+### 5h. The phone line
+
+Twilio's trial blocks `<Stream>` and `<Dial><Number>`, so neither the media stream nor a transfer
+works without upgrading the account (a card and a minimum top-up). The phone path is still built,
+to Twilio's documented message shapes (section 4d), and tested end to end with replayed Twilio
+messages: the webhook's TwiML, `start`/`media`/`mark`/`stop`, outbound `media` and `clear` on
+barge-in, and hand-over by updating the call with `<Dial>`. Running it live is a choice for later;
+the README says plainly that the measured results come from the browser path and replayed audio.
+
+### 5i. What is measured, defined now
+
+- **Time to first sound**, per caller turn, on recorded calls replayed in real time through the live
+  pipeline (real Deepgram STT, Claude and Aura TTS): from the server receiving "the caller finished"
+  to the first byte of reply audio sent back. Also reported: the caller's view, from the end of the
+  caller's last word in the audio to the first reply audio, which adds the end-of-speech wait. Median
+  and 90th percentile over all turns.
+- **Outcomes:** about 30 scripted calls (`eval/calls/`), each a list of caller lines and the
+  expected end state: a booking with the right service, day, time, name and phone; a move; a
+  cancellation; a message taken; a hand-over; or a question answered with no action. Checked against
+  the store and the call log, never against the wording. Run in text mode against Claude (all 30),
+  and in voice mode as the budget allows. A failure is reported with its cause, including when the
+  fixed caller lines, not the model, were the problem. The mix: 10 bookings (including a taken slot,
+  a closed day, a job that won't fit before closing, a bad phone number corrected), 4 moves, 3
+  cancellations (one inside the 2-hour window), 5 questions the notes answer, 6 the notes don't
+  (stock, repair status, warranty, a complaint, asking for a person, out of hours), 2 emergencies.
+- **Cost per call:** from the call log, median and highest.
+
+The caller lines are turned into audio once with Aura, as 8 kHz μ-law, so the voice runs use the
+same recordings every time.
+
+## 6. Modules
+
+| Module | Job |
+|---|---|
+| `business.py` | the business notes from TOML: hours, closures, services, policies; the schedule rules (open on a day, latest start); the notes as prompt text |
+| `store.py` | the SQLite booking store: free start times, book, move, cancel, find; messages; the outbox |
+| `tools.py` | the seven tool schemas, argument checking, running them against the store, results as JSON |
+| `llm.py` | the `LLM` interface, its events, and the scripted fake |
+| `claude.py` | the Claude adapter: the streaming request, text deltas, the final message, usage |
+| `brain.py` | the conversation: system prompt, tool loop, streamed reply events, hand-over, failure line |
+| `calls.py` | the call log: events, timings, totals, cost; listing and showing calls |
+| `prices.py` | prices with their date and source, and cost from tokens, audio seconds and characters |
+| `scripts.py` | scripted calls: loading, running one through the engine, checking its expected end state |
+| `chat.py` | the text-mode conversation loop for the CLI |
+| `config.py` | settings from environment variables |
+| `cli.py` | `callbook chat`, `calls`, `show`; arguments only |
+| `audio.py` | μ-law and PCM, resampling, 20 ms chunks |
+| `listen.py` | the `Listener` interface, Deepgram streaming STT, turn detection, the replay fake |
+| `speak.py` | sentence chunking, the `Speaker` interface, Deepgram Aura, barge-in, the replay fake |
+| `session.py` | one live call: listen, think, speak, barge-in, timings |
+| `web/` | FastAPI app: the browser demo page and its WebSocket, Twilio's webhook and media WebSocket, the calls page |
+
+Dependencies: `anthropic` (the Claude adapter, and its types for the conversation history),
+`tzdata` (the shop's time zone on systems without one, such as Windows and slim containers). From
+Wednesday: `fastapi` and `uvicorn[standard]` for the web side, `websockets` for talking to Deepgram.
+No Deepgram or Twilio SDK: both are a WebSocket and a few JSON messages, already documented above,
+and their SDKs would be the biggest dependencies in the project. Development: pytest, ruff, mypy.
+
+## 7. Data model (SQLite)
+
+One file (`CALLBOOK_DB`, default `callbook.db`).
+
+| Table | Holds |
+|---|---|
+| `bookings` | reference, service, day, start, minutes, bench, name, phone, note, status (booked / cancelled), created and updated times, the call it came from |
+| `booking_units` | `(day, bench, quarter)` primary key, booking id: the no-overlap guarantee (section 4f) |
+| `messages` | name, phone, message, when, the call it came from |
+| `outbox` | to, text, kind (booked / moved / cancelled), when |
+| `calls` | id, channel (text / browser / phone), caller, started and ended, outcome, model, tokens, costs |
+| `call_events` | call id, sequence, milliseconds since the call started, kind (caller, agent, tool, model, stage, handover, error), JSON data |
+
+## 8. Test plan
+
+No test calls a paid service or the network.
+
+| Area | Must work | Must not happen |
+|---|---|---|
+| Schedule | start times from opening hours and bench time; Sunday hours; closures; notice and horizon | a job offered that ends after closing; a slot on a closed day |
+| Store | book, move, cancel, find; references unique; the outbox written | **a double booking, with 8 threads and with 4 processes booking the same slot**; overlap stored even when the free check is bypassed; a cancelled slot staying blocked |
+| Tools | every refusal in 5d, with its reason; the happy path of each tool | a refused call changing the store; a tool running on a bad argument |
+| Engine | text yielded as it streams; tool results sent back with the right ids; thinking blocks passed back unchanged; hand-over ends the turn; the failure line on error, refusal and too many model calls | a guessed answer when the script says hand over; history edited instead of appended |
+| Claude adapter | the request it builds (model, effort, tools, cache breakpoints, no temperature) and reading a recorded streamed response, through the real SDK over a mock transport | a network call |
+| Call log | events in order, timings, totals, cost by hand-worked examples | a cost for an unknown model |
+| CLI | `chat --fake` plays the demo call to a booking; `calls` and `show` print it | a crash with no API key (it says what's missing) |
+| Audio | μ-law round trip within one quantisation step, matching `audioop` on 3.12; resampling length and a sine's frequency; chunk sizes | clicks from a WAV header passed as audio |
+| Listen | turn detection from replayed Deepgram messages: `speech_final`, `UtteranceEnd` without it, interim words starting barge-in | a turn fired twice for one utterance |
+| Speak | sentences cut at the right places; barge-in stops the audio and sends `clear` | audio still sent after barge-in |
+| Full call | replayed audio to a booking in the store, through fakes for STT, TTS and the LLM, over the browser WebSocket and over Twilio's messages | a network call |
+
+CI: ruff check, ruff format --check, mypy strict, pytest on Python 3.12, 3.13 and 3.14. No secrets.
+
+## 9. Build order
+
+- **Tuesday 8 December (no keys):** this plan; skeleton and CI; the business notes and schedule;
+  the booking store with the concurrency tests; the tools; the LLM interface, scripted fake and
+  Claude adapter; the conversation engine; the call log and prices; `callbook chat --fake`. If time
+  is left: audio.py and the STT/TTS interfaces with fakes.
+- **Wednesday 9 December (no keys):** audio.py; listen.py with Deepgram's streaming client and
+  turn detection; speak.py with sentence chunking, Aura and barge-in; session.py; the web app with
+  the browser demo, Twilio's webhook and media stream, and the calls page; the 30 scripted calls; the
+  replay harness; the full-call tests.
+- **Thursday 10 December (with keys):** caller audio for the scripted calls from Aura; recorded
+  provider streams for the replay tests; the 30 calls in text mode and in voice mode; time to first
+  sound, outcomes and cost measured; endpointing tuned; the README with the results first; a demo
+  video from the browser.
+
+## 10. Risks
+
+| Risk | What I'll do |
+|---|---|
+| Latency over a second | Stream every step; fixed greeting; sentence-level TTS; effort `low`; measure each stage separately so the slow one is known; compare thinking off and adaptive |
+| The model invents a time or an answer | Times only from `find_slots`; the prompt says to answer only from the notes; the scripted calls include questions the notes don't cover, and they count as failures if answered |
+| Dates like "next Thursday" | The next 14 dates written out in the prompt; tools refuse past, closed and far dates with a reason |
+| Fixed caller lines don't fit the model's questions | Caller lines give information up front and are written to work in any order; failures are read and labelled, script or model |
+| Deepgram's μ-law 8 kHz path behaves differently from the docs | The first real call on Thursday checks it; audio.py can decode to PCM and send `linear16` instead |
+| The browser demo spends credit if left open | A demo token, a 5-minute limit per call, and a cap on calls per hour |
+| Twilio trial can't stream | Built and tested offline; documented; the browser path is the demo |
+| Three days is tight | The non-goals above; the phone path tested offline only; the web pages stay plain HTML |
