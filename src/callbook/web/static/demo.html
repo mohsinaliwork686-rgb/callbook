@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>callbook demo</title>
+<style>
+  :root { --ink: #1d232a; --muted: #5b6672; --line: #d9dee3; --bg: #ffffff; --soft: #f4f6f8;
+    --accent: #0b6e4f; --accent-ink: #ffffff; --warn: #a1460c; --caller: #e8f0fb; --agent: #eef7f2; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e6e9ec; --muted: #9aa5b1; --line: #33393f; --bg: #15191d; --soft: #1e2328;
+      --accent: #4cc39a; --accent-ink: #0d1512; --warn: #f0a46c; --caller: #1d2a3a; --agent: #19291f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 1040px; padding: 24px 16px 48px; background: var(--bg);
+    color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+    margin: 0 0 8px; }
+  a { color: var(--accent); }
+  code { font-size: 13px; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  .note { border: 1px solid var(--line); background: var(--soft); border-radius: 8px;
+    padding: 12px 14px; margin: 12px 0 18px; }
+  .note p { margin: 4px 0; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+  button { font: inherit; padding: 9px 18px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { color: var(--muted); }
+  #speaking { display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+    background: var(--line); }
+  #speaking.on { background: var(--accent); }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line);
+    color: var(--muted); }
+  .grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  ol { list-style: none; margin: 0; padding: 0; }
+  #transcript li { padding: 8px 12px; border-radius: 10px; margin-bottom: 8px; max-width: 92%; }
+  #transcript li.agent { background: var(--agent); }
+  #transcript li.caller { background: var(--caller); margin-left: auto; }
+  #transcript li.interim { opacity: .6; font-style: italic; }
+  #transcript li .who { display: block; font-size: 12px; color: var(--muted); }
+  #transcript li.cut::after { content: " (cut off)"; color: var(--warn); font-size: 12px; }
+  #tools li { font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere; }
+  #tools li .refused { color: var(--warn); }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; }
+  .card dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0 0; }
+  .card dt { color: var(--muted); }
+  .card dd { margin: 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <h1>callbook: ring the bike shop</h1>
+  <p>An AI receptionist for Quillbrook Cycles, a made-up bike shop. Ask about opening hours or
+    prices, book a workshop slot, move or cancel one, or ask for a person.</p>
+
+  <div class="note">
+    <p><strong>This page talks to a callbook server running on your machine.</strong></p>
+    <p>With keys (<code>ANTHROPIC_API_KEY</code> and <code>DEEPGRAM_API_KEY</code>), run
+      <code>callbook serve</code> and talk into your microphone. Use headphones, or the
+      receptionist can hear itself and stop talking.</p>
+    <p>Without keys, run <code>callbook serve --fake</code>: it plays the scripted demo call
+      through the real engine, tools and diary, with a silent fake voice. Nothing uses your
+      microphone.</p>
+  </div>
+
+  <div class="controls">
+    <button id="start" class="primary">Start call</button>
+    <button id="hangup" disabled>Hang up</button>
+    <span id="speaking" title="receptionist speaking"></span>
+    <span id="mode" class="badge" hidden></span>
+    <span id="status">Not connected.</span>
+  </div>
+
+  <div class="grid">
+    <section>
+      <h2>Transcript</h2>
+      <ol id="transcript"></ol>
+    </section>
+    <aside>
+      <div id="handover" class="card" hidden>
+        <h2>Hand-over</h2>
+        <div id="handover-text"></div>
+      </div>
+      <div id="booking" class="card" hidden>
+        <h2 id="booking-title">Booking</h2>
+        <dl id="booking-details"></dl>
+      </div>
+      <div id="message" class="card" hidden>
+        <h2>Message for the workshop</h2>
+        <div id="message-text"></div>
+      </div>
+      <h2>Tool calls</h2>
+      <ol id="tools"></ol>
+      <p><a id="calls-link" href="/calls">All calls, with timings and cost</a></p>
+    </aside>
+  </div>
+
+<script src="/static/demo.js"></script>
+</body>
+</html>

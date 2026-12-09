@@ -36,6 +36,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="play a scripted call instead of using Claude (the bundled demo if no file)",
     )
 
+    serve = commands.add_parser(
+        "serve", help="the browser demo, Twilio's webhook and media stream, and the calls page"
+    )
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument(
+        "--fake",
+        action="store_true",
+        help="play the scripted demo call with a silent fake voice (no keys needed)",
+    )
+
     calls = commands.add_parser("calls", help="list recent calls")
     calls.add_argument("--limit", type=int, default=20)
 
@@ -58,6 +69,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.fake is not None:
                 return run_fake(args.fake, settings, sys.stdout)
             return run_live(settings, sys.stdout)
+        if args.command == "serve":
+            from callbook.web.server import serve  # the web stack loads only when needed
+
+            return serve(settings, host=args.host, port=args.port, fake=args.fake, out=sys.stdout)
         business = load_business(settings.business_path)
         log = CallLog(settings.db_path, SystemClock(business.zone))
         if args.command == "calls":

@@ -155,3 +155,33 @@ def test_typed_chat_ends_on_an_empty_line(
 
     asyncio.run(converse(conversation, TerminalPrinter(io.StringIO()), read_line))
     assert conversation.finish() == "answered"
+
+
+def test_voice_and_web_settings_come_from_the_environment() -> None:
+    settings = Settings.from_env(
+        {
+            "DEEPGRAM_API_KEY": "dg-secret",
+            "CALLBOOK_DEMO_TOKEN": "demo-secret",
+            "TWILIO_AUTH_TOKEN": "tw-secret",
+            "CALLBOOK_ENDPOINTING_MS": "500",
+            "CALLBOOK_CALLS_PER_HOUR": "5",
+            "CALLBOOK_PUBLIC_URL": "https://callbook.example/",
+        }
+    )
+    assert settings.deepgram_api_key == "dg-secret" and settings.endpointing_ms == 500
+    assert settings.calls_per_hour == 5 and settings.public_url == "https://callbook.example"
+    shown = repr(settings)
+    assert "secret" not in shown  # keys and tokens never end up in a log line
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"CALLBOOK_ENDPOINTING_MS": "soon"}, "CALLBOOK_ENDPOINTING_MS must be a whole number"),
+        ({"CALLBOOK_UTTERANCE_END_MS": "500"}, "between 1,000 and 5,000"),
+        ({"CALLBOOK_PUBLIC_URL": "http://insecure.example"}, "must start with https://"),
+    ],
+)
+def test_bad_voice_and_web_settings_are_refused(env: dict[str, str], message: str) -> None:
+    with pytest.raises(SettingsError, match=message):
+        Settings.from_env(env)

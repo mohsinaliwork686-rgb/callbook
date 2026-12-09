@@ -167,6 +167,26 @@ def references() -> Iterator[str]:
     return (f"QB-{n}" for n in count(10001))
 
 
+def prepare_store(
+    script: CallScript, business: Business, store_path: Path, clock: FixedClock
+) -> BookingStore:
+    """A diary at the script's moment, with its setup bookings (QB-10001 first)."""
+    numbers = references()
+    store = BookingStore(store_path, business, clock, references=lambda: next(numbers))
+    for entry in script.setup:
+        service = business.service(entry["service"])
+        if service is None:
+            raise ScriptError(f"{script.id}: unknown service in setup: {entry['service']!r}")
+        store.book(
+            service,
+            date.fromisoformat(entry["date"]),
+            time.fromisoformat(entry["time"]),
+            name=entry["name"],
+            phone=entry["phone"],
+        )
+    return store
+
+
 async def run_script(
     script: CallScript,
     *,
@@ -181,19 +201,7 @@ async def run_script(
     The store at `store_path` should be new: the script's setup and expectations assume an
     empty diary. The call goes into `log`."""
     clock = FixedClock(script.now)
-    numbers = references()
-    store = BookingStore(store_path, business, clock, references=lambda: next(numbers))
-    for entry in script.setup:
-        service = business.service(entry["service"])
-        if service is None:
-            raise ScriptError(f"{script.id}: unknown service in setup: {entry['service']!r}")
-        store.book(
-            service,
-            date.fromisoformat(entry["date"]),
-            time.fromisoformat(entry["time"]),
-            name=entry["name"],
-            phone=entry["phone"],
-        )
+    store = prepare_store(script, business, store_path, clock)
     conversation = Conversation(
         business=business,
         store=store,
