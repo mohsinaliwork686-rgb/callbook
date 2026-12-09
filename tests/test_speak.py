@@ -1,19 +1,30 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import time
+from collections.abc import AsyncIterator
+from contextlib import aclosing
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from callbook.audio import PHONE
+from callbook.sockets import SocketError
 from callbook.speak import (
     CLEAR,
+    CLOSE,
+    FLUSH,
+    DeepgramSpeaker,
     FakeSpeaker,
     SentenceSplitter,
+    SpeakError,
     clean_for_speech,
     speak_message,
     speak_rest_url,
     speak_url,
 )
+from tests.fake_socket import ScriptedSocket, connector
 
 
 def split(deltas: list[str], **kw: int) -> list[str]:
@@ -164,3 +175,180 @@ def test_short_text_makes_at_least_one_frame(text: str, frames: int) -> None:
         return len([f async for f in FakeSpeaker().speak(text)])
 
     assert asyncio.run(run()) == frames
+
+
+# ---------------------------------------------------------------------------- aura's websocket
+
+
+class Aura:
+    """Answers like Deepgram's TTS WebSocket: Metadata first, then for each Speak and Flush one
+    audio frame per ten characters and `Flushed`; `Clear` drops the rest and sends `Cleared`.
+    The frames carry the sentence's first letter, so a test can tell whose audio it got."""
+
+    def __init__(self, *, late_frames: int = 0, answer_flush: bool = True) -> None:
+        self.sockets: list[ScriptedSocket] = []
+        self.text = ""
+        self.late_frames = late_frames  # frames already on the wire when Clear arrives
+        self.answer_flush = answer_flush
+        self.flushes = 0
+
+    async def open(self) -> ScriptedSocket:
+        socket = ScriptedSocket(answer=self.answer)
+        socket.push({"type": "Metadata", "request_id": f"tts-{len(self.sockets)}"})
+        self.sockets.append(socket)
+        return socket
+
+    def answer(self, socket: ScriptedSocket, message: str | bytes) -> None:
+        data = json.loads(message)
+        if data["type"] == "Speak":
+            self.text = data["text"]
+        elif data["type"] == "Flush" and self.answer_flush:
+            self.flushes += 1
+            frame = self.text[0].encode() * 160
+            for _ in range(max(1, len(self.text) // 10)):
+                socket.push(frame)
+            socket.push({"type": "Flushed", "sequence_id": self.flushes - 1})
+        elif data["type"] == "Clear":
+            for _ in range(self.late_frames):
+                socket.push(b"L" * 160)
+            socket.push({"type": "Cleared", "sequence_id": self.flushes})
+
+
+async def collect(speaker: DeepgramSpeaker, text: str, *, stop_after: int | None = None) -> bytes:
+    audio = b""
+    async with aclosing(speaker.speak(text)) as frames:
+        async for frame in frames:
+            audio += frame
+            if stop_after is not None and len(audio) >= stop_after * 160:
+                break
+    return audio
+
+
+def test_the_live_voice_connects_with_the_key_on_the_first_sentence() -> None:
+    socket = ScriptedSocket(answer=Aura().answer)
+
+    async def run() -> DeepgramSpeaker:
+        speaker = DeepgramSpeaker.deepgram("dg-key", PHONE, connect=connector(socket))
+        assert socket.url == ""  # nothing opened until there's something to say
+        await collect(speaker, "Hello there, Ada.")
+        return speaker
+
+    speaker = asyncio.run(run())
+    assert socket.headers == {"Authorization": "Token dg-key"}
+    assert parse_qs(urlparse(socket.url).query) == {
+        "model": ["aura-2-thalia-en"],
+        "encoding": ["mulaw"],
+        "sample_rate": ["8000"],
+    }
+    assert speaker.characters == len("Hello there, Ada.")
+
+
+def test_a_sentence_is_every_frame_until_flushed() -> None:
+    aura = Aura()
+
+    async def run() -> tuple[DeepgramSpeaker, bytes, bytes]:
+        speaker = DeepgramSpeaker(aura.open)
+        first = await collect(speaker, "Nine or ten on Thursday?")
+        aura.sockets[0].push({"type": "Warning", "description": "slow down", "code": "W1"})
+        second = await collect(speaker, "Which would you like?")
+        await speaker.close()
+        return speaker, first, second
+
+    speaker, first, second = asyncio.run(run())
+    assert first == b"N" * 160 * 2 and second == b"W" * 160 * 2
+    assert speaker.request_id == "tts-0" and speaker.warnings == ["W1: slow down"]
+    assert speaker.spoken == ["Nine or ten on Thursday?", "Which would you like?"]
+    sent = aura.sockets[0].texts()
+    assert sent == [
+        speak_message("Nine or ten on Thursday?"),
+        FLUSH,
+        speak_message("Which would you like?"),
+        FLUSH,
+        CLOSE,
+    ]
+    assert len(aura.sockets) == 1  # one connection for the call
+
+
+def test_stopping_early_clears_and_the_next_sentence_gets_only_its_own_audio() -> None:
+    aura = Aura(late_frames=3)
+
+    async def run() -> tuple[bytes, bytes]:
+        speaker = DeepgramSpeaker(aura.open)
+        cut = await collect(speaker, "A long sentence about opening hours on Sunday.", stop_after=1)
+        after = await collect(speaker, "Yes, Friday works.")
+        return cut, after
+
+    cut, after = asyncio.run(run())
+    assert cut == b"A" * 160
+    assert after == b"Y" * 160  # not the cut sentence's frames, nor the late ones
+    sent = aura.sockets[0].texts()
+    assert sent[2] == CLEAR and sent[3] == speak_message("Yes, Friday works.")
+
+
+def test_the_flush_limit_is_waited_out_not_exceeded() -> None:
+    aura = Aura()
+
+    async def run() -> tuple[DeepgramSpeaker, float]:
+        speaker = DeepgramSpeaker(aura.open, flush_limit=2, flush_window=0.2)
+        started = time.monotonic()
+        for text in ("One.", "Two.", "Three."):
+            await collect(speaker, text)
+        return speaker, time.monotonic() - started
+
+    speaker, took = asyncio.run(run())
+    assert speaker.flush_waits == 1 and took >= 0.15
+    assert aura.flushes == 3
+
+
+def test_a_dropped_connection_is_an_error_and_the_next_sentence_reconnects() -> None:
+    aura = Aura(answer_flush=False)
+
+    async def run() -> bytes:
+        speaker = DeepgramSpeaker(aura.open)
+        frames = speaker.speak("Hello.")
+        aura_socket_ready = asyncio.create_task(collect_one(frames))
+        await asyncio.sleep(0.01)
+        aura.sockets[0].close_with(1011, "internal error")
+        with pytest.raises(SpeakError, match="1011 internal error"):
+            await aura_socket_ready
+        aura.answer_flush = True
+        return await collect(speaker, "Hello again.")
+
+    assert asyncio.run(run()) == b"H" * 160
+    assert len(aura.sockets) == 2
+
+
+def test_silence_from_aura_times_out() -> None:
+    aura = Aura(answer_flush=False)
+
+    async def run() -> None:
+        await collect(DeepgramSpeaker(aura.open, timeout=0.05), "Hello.")
+
+    with pytest.raises(SpeakError, match="no audio from Aura"):
+        asyncio.run(run())
+
+
+def test_an_unreachable_voice_is_an_error() -> None:
+    async def refuse() -> ScriptedSocket:
+        raise SocketError("HTTP 401: Invalid credentials.")
+
+    async def run() -> None:
+        await collect(DeepgramSpeaker(refuse), "Hello.")
+
+    with pytest.raises(SpeakError, match="401"):
+        asyncio.run(run())
+
+
+def test_empty_text_says_nothing_and_opens_nothing() -> None:
+    aura = Aura()
+
+    async def run() -> bytes:
+        return await collect(DeepgramSpeaker(aura.open), "   ")
+
+    assert asyncio.run(run()) == b"" and aura.sockets == []
+
+
+async def collect_one(frames: AsyncIterator[bytes]) -> bytes:
+    async for frame in frames:
+        return frame
+    return b""
