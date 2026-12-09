@@ -97,6 +97,18 @@ class CallRecord:
                 started = None
         return out
 
+    def first_sound_latencies(self) -> list[float]:
+        """Per caller turn of a voice call: milliseconds from the caller finishing (as the
+        speech-to-text said so) to the first reply audio sent back, the time to first sound."""
+        return [
+            float(event.data["ms"])
+            for event in self.events
+            if event.kind == "stage" and event.data.get("name") == "first_audio"
+        ]
+
+    def barge_ins(self) -> int:
+        return sum(1 for e in self.events if e.kind == "stage" and e.data.get("name") == "barge_in")
+
 
 class CallLog:
     def __init__(
@@ -359,6 +371,12 @@ def describe_call(record: CallRecord) -> str:
     if latencies:
         firsts = ", ".join(f"{ms / 1000:.2f}s" for ms in latencies)
         lines.append(f"time to first text, per turn: {firsts}")
+    sounds = record.first_sound_latencies()
+    if sounds:
+        firsts = ", ".join(f"{ms / 1000:.2f}s" for ms in sounds)
+        lines.append(f"time to first sound, per turn: {firsts}")
+    if record.barge_ins():
+        lines.append(f"barge-ins: {record.barge_ins()}")
     lines.append(
         f"cost: {money(t.total_cost)} (model {money(t.model_cost)}, "
         f"speech {money(t.speech_cost)}, phone {money(t.phone_cost)})"

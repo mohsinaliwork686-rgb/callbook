@@ -10,6 +10,8 @@ import pytest
 
 from callbook.brain import (
     FAILURE_CLOSED,
+    SILENT_GOODBYE,
+    STILL_THERE,
     Conversation,
     Event,
     Say,
@@ -440,3 +442,47 @@ def test_barge_in_after_the_reply_finished_adds_a_note_not_an_edit(setup: Setup)
         "role": "system",
         "content": 'The caller interrupted your last reply. They heard only: "We have nine,"',
     }
+
+
+# ---------------------------------------------------------------------------- a silent caller
+
+
+def test_silence_asks_once_then_says_goodbye_without_the_model(setup: Setup) -> None:
+    llm = ScriptedLLM.of([])
+    conversation = setup.conversation(llm)
+    assert conversation.caller_silent() == STILL_THERE
+    assert not conversation.ended
+    assert conversation.caller_silent() == SILENT_GOODBYE
+    assert conversation.ended and llm.requests == []
+    assert conversation.finish() == "silence"
+    record = setup.record(conversation)
+    assert [e.data["text"] for e in record.events if e.kind == "agent"] == [
+        STILL_THERE,
+        SILENT_GOODBYE,
+    ]
+
+
+def test_speaking_after_a_silence_tells_the_model_and_resets_the_count(setup: Setup) -> None:
+    llm = ScriptedLLM.of([ScriptedReply("Yes, how can I help?"), ScriptedReply("Sure.")])
+    conversation = setup.conversation(llm)
+    conversation.caller_silent()
+    turn(conversation, "Sorry, I was on mute.")
+    assert llm.requests[0].messages[-1] == {
+        "role": "system",
+        "content": f'The caller went quiet, and you asked: "{STILL_THERE}"',
+    }
+    assert conversation.caller_silent() == STILL_THERE  # counting starts again
+    assert not conversation.ended
+
+
+def test_notes_waiting_together_go_in_one_system_message(setup: Setup) -> None:
+    llm = ClosingLLM([ScriptedReply("We have nine or ten."), ScriptedReply("Sure.")])
+    conversation = setup.conversation(llm)
+    turn(conversation, "Basic service Thursday?")
+    conversation.interrupted("We have")
+    conversation.caller_silent()
+    turn(conversation, "Ten, please.")
+    sent = llm.requests[1].messages
+    assert sent[-2] == {"role": "user", "content": "Ten, please."}
+    assert sent[-1]["role"] == "system"
+    assert str(sent[-1]["content"]).count("The caller") == 2

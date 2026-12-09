@@ -63,6 +63,9 @@ asking.
 {notes}
 </business_notes>"""
 
+STILL_THERE = "Hello? Are you still there?"
+SILENT_GOODBYE = "I can't hear anyone, so I'll end the call. Please ring back any time."
+
 FAILURE_OPEN = "Sorry, I'm having trouble with that. I'll put you through to {to}."
 FAILURE_CLOSED = (
     "Sorry, I'm having trouble with that and can't help right now. Please call back on {phone} "
@@ -150,7 +153,9 @@ class Conversation:
         self.messages: list[MessageParam] = []
         self.ended = False
         self.failed = False
-        self._interruption: str | None = None
+        self.silent_end = False
+        self._silences = 0
+        self._notes: list[str] = []
 
     def greeting(self) -> str:
         self.recorder.agent_said(self.business.greeting)
@@ -160,6 +165,7 @@ class Conversation:
         if self.ended:
             raise RuntimeError("the call has ended")
         turn_started = self.monotonic()
+        self._silences = 0
         self.recorder.stage("turn_start")
         self.recorder.caller_said(caller_text)
         self._add_caller_text(caller_text)
@@ -271,7 +277,29 @@ class Conversation:
                 self.messages.append({"role": "assistant", "content": heard})
         else:
             # The reply finished and is in the history in full; say how much was heard.
-            self._interruption = heard
+            self._notes.append(
+                f'The caller interrupted your last reply. They heard only: "{heard}"'
+                if heard
+                else "The caller interrupted your last reply before hearing any of it."
+            )
+
+    def caller_silent(self) -> str:
+        """The caller said nothing for a while. The first time, ask if they're still there; the
+        second time in a row, say goodbye and end the call. Fixed lines, not a model call: there
+        is nothing to think about. The model hears about it with the caller's next words."""
+        if self.ended:
+            raise RuntimeError("the call has ended")
+        self._silences += 1
+        self.recorder.stage("silence", count=self._silences)
+        if self._silences == 1:
+            line = STILL_THERE
+            self._notes.append(f'The caller went quiet, and you asked: "{line}"')
+        else:
+            line = SILENT_GOODBYE
+            self.ended = True
+            self.silent_end = True
+        self.recorder.agent_said(line)
+        return line
 
     def outcome(self) -> str:
         kinds: list[str] = []
@@ -281,6 +309,8 @@ class Conversation:
                 kinds.append(kind)
         if self.failed:
             kinds.append("failed")
+        if self.silent_end:
+            kinds.append("silence")
         return "+".join(kinds) or "answered"
 
     def finish(self) -> str:
@@ -308,16 +338,11 @@ class Conversation:
             last["content"] = blocks
         else:
             self.messages.append({"role": "user", "content": text})
-        if unanswered is not None:
-            self.messages.append(unanswered)
-        if self._interruption is not None:
-            note = (
-                f'The caller interrupted your last reply. They heard only: "{self._interruption}"'
-                if self._interruption
-                else "The caller interrupted your last reply before hearing any of it."
-            )
-            self.messages.append({"role": "system", "content": note})
-            self._interruption = None
+        notes = [str(unanswered["content"])] if unanswered is not None else []
+        notes += self._notes
+        self._notes = []
+        if notes:
+            self.messages.append({"role": "system", "content": " ".join(notes)})
 
     async def _fail(self, reason: str, said: list[str]) -> AsyncGenerator[Event, None]:
         self.failed = True
