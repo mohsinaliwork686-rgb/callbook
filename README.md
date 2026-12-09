@@ -5,9 +5,12 @@
 ![Python 3.12 to 3.14](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue.svg)
 
 **Status: in progress (8 to 10 December 2026).** The booking store, tools, conversation engine,
-call log and text-mode CLI work and are tested. Voice (browser microphone and phone), the measured
-results and the demo video come on 9 and 10 December. The plan is in
-[docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
+call log and text-mode CLI work and are tested, and so does the voice side as of 9 December:
+streaming speech in and out through Deepgram, barge-in, the browser microphone demo
+(`callbook serve --fake` plays it with no keys), Twilio's webhook and media stream, and 30 scripted
+calls (`callbook eval --fake`), all tested with replayed provider messages and no network. Nothing
+has run against the live services yet: the real runs, the measured results and the demo video come
+on 10 December. The plan is in [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
 
 An AI receptionist for one small workshop, Quillbrook Cycles, a made-up bike shop. It answers
 questions only from the business's own notes, books, moves and cancels workshop appointments in a

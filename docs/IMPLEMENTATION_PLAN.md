@@ -373,6 +373,7 @@ same recordings every time.
 | `audio.py` | μ-law and PCM, resampling, 20 ms chunks |
 | `listen.py` | the `Listener` interface, Deepgram streaming STT, turn detection, the replay fake |
 | `speak.py` | sentence chunking, the `Speaker` interface, Deepgram Aura, barge-in, the replay fake |
+| `sockets.py` | the WebSocket both Deepgram clients use, and its errors as callbook's own |
 | `session.py` | one live call: listen, think, speak, barge-in, timings |
 | `web/` | FastAPI app: the browser demo page and its WebSocket, Twilio's webhook and media WebSocket, the calls page |
 
@@ -446,6 +447,54 @@ the web app, the 30 scripted calls and the full-call tests. What changed on the 
   after the plan's first draft of 5a; 5a and 5h already say so.
 - **The μ-law code matches `audioop` byte for byte** on all 65,536 sample values and all 256
   codes (checked on Python 3.12, where `audioop` still exists).
+
+*Wednesday 9 December, as built:* everything on Wednesday's list, still with no keys and no
+network: Deepgram's streaming STT and Aura TTS clients over WebSockets, session.py, the web app
+(the browser demo with a `--fake` mode, Twilio's webhook and media stream, the calls page) and
+`callbook serve`, the 30 scripted calls with `callbook eval`, and full calls from replayed audio
+to a booking over the browser socket and over Twilio's messages. Nothing has run against the live
+services yet; that is Thursday. What changed on the way:
+
+- **Aura's flush limit.** Deepgram takes at most 20 `Flush` messages in 60 seconds and ignores the
+  rest until the window passes (docs, "Flush", checked 9 December). A flush per sentence could
+  pass that on a quick back-and-forth, so the session sends a reply's first sentence alone (the
+  first sound waits for nothing else) and joins later sentences that are already waiting, and the
+  speaker counts flushes and waits for a free one rather than lose a sentence.
+- **What the caller heard comes from marks.** The page and Twilio both send a mark back when
+  playback reaches it. Marks are named `<reply>.<piece>` and `<reply>.end`; after a `clear`,
+  Twilio sends back the marks it dropped, and marks from a reply that is over are ignored. Heard
+  text is the pieces played to the end plus the share of the current one that time allows.
+- **Hand-over on the phone needs no REST call.** Twilio runs the TwiML after `<Connect>` only
+  once the server closes the stream, so calls are answered with `<Connect><Stream>` then a
+  `<Redirect>`; when the session ends, the redirect gets `<Dial>` to the workshop desk after a
+  hand-over, or `<Hangup/>`. `TWILIO_ACCOUNT_SID` left `.env.example`.
+- **The media stream carries its own key.** Twilio's docs don't say the stream's WebSocket request
+  is signed, so the webhook (checked with `X-Twilio-Signature`) puts an HMAC of the CallSid in a
+  `<Parameter>`, and the stream is refused on `start` without it.
+- **Silence gets fixed lines, not a model call:** after 8 seconds, "Hello? Are you still there?",
+  then goodbye; the model hears about it with the caller's next words. A scripted call marks
+  silence with an empty caller line.
+- **Interruptions in text.** A scripted turn can set `interrupt_after_words`; the harness cuts the
+  reply there and calls the same `interrupted()` as voice barge-in. Words said before the
+  conversation even saw the previous sentence are carried into the next turn, not lost.
+- **An expected outcome can be a list.** A question the notes don't cover is answered right with
+  a message or a hand-over, so those scripts accept either, and Thursday's real runs won't fail on
+  a choice the prompt allows. A guessed answer still fails.
+- **The 30 calls' mix moved from 5i's draft:** 10 bookings (including a taken slot, a closed day,
+  a job that won't fit before closing, a phone number corrected, an unknown service, too little
+  notice and a caller who talks over the reply), 4 moves, 3 cancellations, 3 questions the notes
+  answer, 4 they don't (stock, repair status, warranty, a crash-damage quote), 3 hand-overs (a
+  complaint, asking for a person, out of hours), 1 emergency, a sales robocall and a silent line.
+  Two answered questions and one emergency made room for spam, silence and the unknown service.
+- **Replays follow the audio.** The live listener keeps every message with how much audio had been
+  sent when it arrived (one JSON object per line), and the replay releases each message only once
+  that much audio has come through the transport, so the full-call tests fail unless the caller's
+  audio really flows. Today's three streams are written to Deepgram's documented shapes over
+  synthetic caller audio; Thursday's recordings replace them in the same format.
+- **One small module more,** `sockets.py`: the `websockets` client both Deepgram clients use, with
+  its errors turned into two of callbook's own. Its real connection is tested against a server on
+  127.0.0.1.
+
 ## 10. Risks
 
 | Risk | What I'll do |
