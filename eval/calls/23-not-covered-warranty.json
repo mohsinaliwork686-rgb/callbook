@@ -1,0 +1,45 @@
+{
+  "id": "not-covered-warranty",
+  "category": "not covered",
+  "description": "A warranty question the notes don't answer.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "The display on my new e-bike has stopped working. Is that covered by the warranty?",
+      "replies": [
+        {
+          "say": "I can't check warranty records, so I can't say. I can take a message for the workshop, or put you through. Which would you prefer?"
+        }
+      ]
+    },
+    {
+      "caller": "Take a message, please. Eve Cog, 01632 960223.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "take_message",
+              "input": {
+                "name": "Eve Cog",
+                "phone": "01632 960223",
+                "message": "E-bike display stopped working on a new bike; asking whether it's covered by warranty."
+              }
+            }
+          ]
+        },
+        {
+          "say": "Done. The workshop will call you back."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "cancelled": 0,
+    "outcome": [
+      "message",
+      "handover"
+    ]
+  }
+}

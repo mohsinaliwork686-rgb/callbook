@@ -1,0 +1,86 @@
+{
+  "id": "book-caller-interrupts",
+  "category": "booking",
+  "description": "The caller talks over a long list of times to change the day, then books.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "Could I book a wheel true on Thursday? Leo Spokes, 07700 900209.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "wheel-true",
+                "date": "2026-12-10"
+              }
+            }
+          ]
+        },
+        {
+          "say": "On Thursday I have nine, half past nine, ten, half past ten, eleven, and plenty in the afternoon too. Which would you like?"
+        }
+      ],
+      "interrupt_after_words": 6
+    },
+    {
+      "caller": "Sorry, actually Friday would be better. Friday at two?",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "wheel-true",
+                "date": "2026-12-11",
+                "after": "14:00"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Friday at two is free. A wheel true on Friday the eleventh at two, for Leo Spokes on 0 7 7 0 0, 9 0 0, 2 0 9. Shall I book it?"
+        }
+      ]
+    },
+    {
+      "caller": "Yes, go ahead.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "book_appointment",
+              "input": {
+                "service": "wheel-true",
+                "date": "2026-12-11",
+                "time": "14:00",
+                "name": "Leo Spokes",
+                "phone": "07700 900209"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Booked, reference Q B 1 0 0 0 1. It's twenty-five pounds per wheel."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "wheel-true",
+        "date": "2026-12-11",
+        "time": "14:00",
+        "name": "Leo Spokes",
+        "phone": "07700 900209"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "booked"
+  }
+}

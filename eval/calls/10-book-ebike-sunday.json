@@ -1,0 +1,73 @@
+{
+  "id": "book-ebike-sunday",
+  "category": "booking",
+  "description": "E-bike diagnostics on a Sunday, for one of the brands the shop services.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "My Tarn e-bike keeps cutting out. Can I bring it in on Sunday for diagnostics?",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "ebike-diagnostics",
+                "date": "2026-12-13"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Yes, we look at Tarn e-bikes. On Sunday I have ten, half past ten or eleven. Which would you like?"
+        }
+      ]
+    },
+    {
+      "caller": "Eleven. Zoe Pedal, 01632 960210.",
+      "replies": [
+        {
+          "say": "E-bike diagnostics on Sunday the thirteenth at eleven, for Zoe Pedal on 0 1 6 3 2, 9 6 0, 2 1 0. Shall I book it?"
+        }
+      ]
+    },
+    {
+      "caller": "Yes please.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "book_appointment",
+              "input": {
+                "service": "ebike-diagnostics",
+                "date": "2026-12-13",
+                "time": "11:00",
+                "name": "Zoe Pedal",
+                "phone": "01632 960210"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Booked, reference Q B 1 0 0 0 1. It's sixty pounds."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "ebike-diagnostics",
+        "date": "2026-12-13",
+        "time": "11:00",
+        "name": "Zoe Pedal",
+        "phone": "01632 960210"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "booked"
+  }
+}

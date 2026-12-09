@@ -1,0 +1,71 @@
+{
+  "id": "cancel-inside-two-hours",
+  "category": "cancel",
+  "description": "A booking an hour away can't be cancelled by the receptionist; a message is taken instead.",
+  "now": "2026-12-08T13:00:00",
+  "setup": [
+    {
+      "service": "gear-tune",
+      "date": "2026-12-08",
+      "time": "14:00",
+      "name": "Kim Tread",
+      "phone": "01632 960217"
+    }
+  ],
+  "turns": [
+    {
+      "caller": "I can't make my two o'clock today. Please cancel it: QB-10001, 01632 960217.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "cancel_appointment",
+              "input": {
+                "reference": "QB-10001",
+                "phone": "01632 960217"
+              }
+            }
+          ]
+        },
+        {
+          "say": "It's less than two hours away, so I can't cancel it now. I can take a message for the workshop. Shall I?"
+        }
+      ]
+    },
+    {
+      "caller": "OK, take a message. It's Kim Tread.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "take_message",
+              "input": {
+                "name": "Kim Tread",
+                "phone": "01632 960217",
+                "message": "Can't make the 2pm gear tune today (QB-10001) and wants to cancel it."
+              }
+            }
+          ]
+        },
+        {
+          "say": "Done. I've let the workshop know."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "gear-tune",
+        "date": "2026-12-08",
+        "time": "14:00",
+        "name": "Kim Tread",
+        "phone": "01632 960217"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 1,
+    "handover": false,
+    "outcome": "message"
+  }
+}

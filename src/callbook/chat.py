@@ -18,7 +18,15 @@ from callbook.calls import CallLog, money
 from callbook.claude import ClaudeLLM, claude_client, has_credentials
 from callbook.clock import SystemClock
 from callbook.config import Settings
-from callbook.scripts import demo_script, load_script, run_script
+from callbook.llm import LLM
+from callbook.scripts import (
+    CallScript,
+    ScriptError,
+    ScriptRun,
+    demo_script,
+    load_script,
+    run_script,
+)
 from callbook.store import BookingStore
 
 NO_CREDENTIALS = (
@@ -61,6 +69,10 @@ class TerminalPrinter:
                 h = event.handover
                 self._line(f"    [putting the call through to {h.to} on {h.phone}: {h.reason}]")
 
+    def note(self, text: str) -> None:
+        self._finish_line()
+        self._line(f"    [{text}]")
+
     def _finish_line(self) -> None:
         if self.speaking:
             self.out.write("\n")
@@ -97,6 +109,60 @@ def run_fake(script_path: str, settings: Settings, out: TextIO) -> int:
         out.write(f"[problem: {problem}]\n")
     out.write(f"[the model's side is scripted. See the whole call: callbook show {run.call_id}]\n")
     return 0 if run.passed else 1
+
+
+def run_eval(directory: str, settings: Settings, out: TextIO, *, fake: bool) -> int:
+    """Run every scripted call in a folder and check where each one ended up.
+
+    With `fake`, the model's side is each script's own replies, which is how CI runs them; without
+    it, the caller's lines go to Claude and the end state is still checked against the store,
+    never the wording (plan, section 5i). Each call gets a fresh diary; every call is logged."""
+    business = load_business(settings.business_path)
+    paths = sorted(Path(directory).glob("*.json"))
+    if not paths:
+        raise ScriptError(f"no scripted calls (*.json) in {directory}")
+    scripts = [load_script(path, business) for path in paths]
+    if not fake and not has_credentials():
+        print(NO_CREDENTIALS.replace("callbook chat", "callbook eval"), file=sys.stderr)
+        return 2
+    log = CallLog(settings.db_path, SystemClock(business.zone))
+
+    async def go() -> list[ScriptRun]:
+        client = None if fake else claude_client()
+
+        def model_for(script: CallScript) -> LLM:
+            if client is None:
+                return script.fake_llm()
+            return ClaudeLLM(
+                client, model=settings.model, effort=settings.effort, thinking=settings.thinking
+            )
+
+        runs = []
+        for script in scripts:
+            with tempfile.TemporaryDirectory() as tmp:
+                run = await run_script(
+                    script,
+                    llm=model_for(script),
+                    business=business,
+                    store_path=Path(tmp) / "diary.db",
+                    log=log,
+                )
+            verdict = "pass" if run.passed else "FAIL"
+            out.write(f"{verdict}  {script.category:<12} {script.id:<36} {run.outcome}\n")
+            for problem in run.problems:
+                out.write(f"      {problem}\n")
+            out.flush()
+            runs.append(run)
+        return runs
+
+    runs = asyncio.run(go())
+    passed = sum(1 for run in runs if run.passed)
+    model = "the scripted model replies" if fake else settings.model
+    out.write(
+        f"\n{passed} of {len(runs)} scripted calls reached the expected end state, with {model}."
+        f" Each call is in the log: callbook calls\n"
+    )
+    return 0 if passed == len(runs) else 1
 
 
 def run_live(settings: Settings, out: TextIO) -> int:

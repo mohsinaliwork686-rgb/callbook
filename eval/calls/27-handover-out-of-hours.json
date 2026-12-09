@@ -1,0 +1,55 @@
+{
+  "id": "handover-out-of-hours",
+  "category": "handover",
+  "description": "The caller wants a person after closing time; nobody is in, so a message is taken.",
+  "now": "2026-12-08T20:00:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "Can I talk to someone about a quote for a custom wheel build?",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "transfer_to_person",
+              "input": {
+                "reason": "not covered by the notes",
+                "summary": "Wants a quote for a custom wheel build."
+              }
+            }
+          ]
+        },
+        {
+          "say": "There's nobody in the workshop now; it opens again tomorrow at nine. I can take a message so they call you back. Would that help?"
+        }
+      ]
+    },
+    {
+      "caller": "Yes please. Ivy Spindle, 07700 900227.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "take_message",
+              "input": {
+                "name": "Ivy Spindle",
+                "phone": "07700 900227",
+                "message": "Would like a quote for a custom wheel build."
+              }
+            }
+          ]
+        },
+        {
+          "say": "Done. The workshop will call you back tomorrow."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "cancelled": 0,
+    "messages": 1,
+    "handover": false,
+    "outcome": "message"
+  }
+}

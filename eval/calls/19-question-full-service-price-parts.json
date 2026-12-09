@@ -1,0 +1,32 @@
+{
+  "id": "question-full-service-price-parts",
+  "category": "answered",
+  "description": "The price of a full service, and whether parts are included.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "How much is a full service, and are parts included?",
+      "replies": [
+        {
+          "say": "A full service is ninety-five pounds for the work. Parts are extra, and we always ask before fitting a part over twenty pounds."
+        }
+      ]
+    },
+    {
+      "caller": "OK, thanks. I'll think about it.",
+      "replies": [
+        {
+          "say": "No problem. Thanks for calling."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "answered"
+  }
+}

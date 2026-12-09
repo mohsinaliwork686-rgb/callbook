@@ -1,0 +1,74 @@
+{
+  "id": "book-too-little-notice",
+  "category": "booking",
+  "description": "The caller wants a slot twenty minutes away; bookings need an hour's notice.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "Can you bleed my brakes at half ten this morning? Ana Rotor, 07700 900208.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "brake-bleed",
+                "date": "2026-12-08",
+                "after": "10:30"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Bookings need an hour's notice, so the earliest today is half past eleven. Would that work?"
+        }
+      ]
+    },
+    {
+      "caller": "Half eleven's fine.",
+      "replies": [
+        {
+          "say": "A brake bleed today at half past eleven, for Ana Rotor on 0 7 7 0 0, 9 0 0, 2 0 8. Shall I book it?"
+        }
+      ]
+    },
+    {
+      "caller": "Yes.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "book_appointment",
+              "input": {
+                "service": "brake-bleed",
+                "date": "2026-12-08",
+                "time": "11:30",
+                "name": "Ana Rotor",
+                "phone": "07700 900208"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Booked, reference Q B 1 0 0 0 1. It's thirty-five pounds."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "brake-bleed",
+        "date": "2026-12-08",
+        "time": "11:30",
+        "name": "Ana Rotor",
+        "phone": "07700 900208"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "booked"
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "id": "move-without-reference",
+  "category": "move",
+  "description": "The caller has lost the reference; the booking is found by phone number and moved.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [
+    {
+      "service": "gear-tune",
+      "date": "2026-12-09",
+      "time": "15:00",
+      "name": "Ian Gear",
+      "phone": "07700 900212"
+    }
+  ],
+  "turns": [
+    {
+      "caller": "I booked a gear tune but I've lost the reference. Can I move it to Saturday morning? My number is 07700 900212.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_booking",
+              "input": {
+                "phone": "07700 900212"
+              }
+            },
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "gear-tune",
+                "date": "2026-12-12"
+              }
+            }
+          ]
+        },
+        {
+          "say": "I've found your gear tune on Wednesday at three. On Saturday morning I have nine, half past nine or ten. Which would you like?"
+        }
+      ]
+    },
+    {
+      "caller": "Half nine, please.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "move_appointment",
+              "input": {
+                "reference": "QB-10001",
+                "phone": "07700 900212",
+                "date": "2026-12-12",
+                "time": "09:30"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Done. Your gear tune is now on Saturday the twelfth at half past nine."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "gear-tune",
+        "date": "2026-12-12",
+        "time": "09:30",
+        "name": "Ian Gear",
+        "phone": "07700 900212"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "moved"
+  }
+}

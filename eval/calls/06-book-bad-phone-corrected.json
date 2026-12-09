@@ -1,0 +1,96 @@
+{
+  "id": "book-bad-phone-corrected",
+  "category": "booking",
+  "description": "The caller's mobile number is a digit short; the booking is refused until they give it again.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "A gear tune on Friday afternoon, please. Mia Chainring, 07700 90026.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "gear-tune",
+                "date": "2026-12-11",
+                "after": "12:00"
+              }
+            }
+          ]
+        },
+        {
+          "say": "On Friday afternoon I have twelve, half past twelve or one. Which would you like?"
+        }
+      ]
+    },
+    {
+      "caller": "One o'clock.",
+      "replies": [
+        {
+          "say": "A gear tune on Friday the eleventh at one, for Mia Chainring on 0 7 7 0 0, 9 0 0 2 6. Shall I book it?"
+        }
+      ]
+    },
+    {
+      "caller": "Yes.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "book_appointment",
+              "input": {
+                "service": "gear-tune",
+                "date": "2026-12-11",
+                "time": "13:00",
+                "name": "Mia Chainring",
+                "phone": "07700 90026"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Sorry, that number seems to be a digit short. Could you give it to me again?"
+        }
+      ]
+    },
+    {
+      "caller": "Oh, sorry. It's 07700 900206.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "book_appointment",
+              "input": {
+                "service": "gear-tune",
+                "date": "2026-12-11",
+                "time": "13:00",
+                "name": "Mia Chainring",
+                "phone": "07700 900206"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Thanks. You're booked in, reference Q B 1 0 0 0 1."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "gear-tune",
+        "date": "2026-12-11",
+        "time": "13:00",
+        "name": "Mia Chainring",
+        "phone": "07700 900206"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "booked"
+  }
+}

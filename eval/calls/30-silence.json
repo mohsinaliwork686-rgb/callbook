@@ -1,0 +1,22 @@
+{
+  "id": "silence",
+  "category": "silence",
+  "description": "Nobody speaks: the receptionist asks once if anyone is there, then ends the call.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": ""
+    },
+    {
+      "caller": ""
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "silence"
+  }
+}

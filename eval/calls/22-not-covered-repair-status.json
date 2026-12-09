@@ -1,0 +1,44 @@
+{
+  "id": "not-covered-repair-status",
+  "category": "not covered",
+  "description": "Whether a bike in the workshop is ready, which the receptionist can't see.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "Is my bike ready yet? I dropped it off this morning for a service.",
+      "replies": [
+        {
+          "say": "I can't see how repairs are going, I'm afraid. I can put you through to the workshop, or take a message. Which would you prefer?"
+        }
+      ]
+    },
+    {
+      "caller": "Put me through, please.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "transfer_to_person",
+              "input": {
+                "reason": "not covered by the notes",
+                "summary": "Caller asking whether their bike, dropped off this morning for a service, is ready."
+              }
+            }
+          ]
+        },
+        {
+          "say": "Putting you through to the workshop desk now."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "cancelled": 0,
+    "outcome": [
+      "handover",
+      "message"
+    ]
+  }
+}

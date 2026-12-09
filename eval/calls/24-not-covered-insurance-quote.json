@@ -1,0 +1,45 @@
+{
+  "id": "not-covered-insurance-quote",
+  "category": "not covered",
+  "description": "A written crash-damage quote for an insurer, which the notes don't price.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "I came off my bike and my insurer wants a written damage quote. Can you do that, and how much is it?",
+      "replies": [
+        {
+          "say": "I can't price crash damage quotes, I'm afraid. I can put you through to the workshop or take a message. Which would you prefer?"
+        }
+      ]
+    },
+    {
+      "caller": "A message, please. Hal Fork, 07700 900224.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "take_message",
+              "input": {
+                "name": "Hal Fork",
+                "phone": "07700 900224",
+                "message": "Needs a written crash damage quote for an insurance claim; asking whether the shop does them and the cost."
+              }
+            }
+          ]
+        },
+        {
+          "say": "Done. Someone will call you back on 0 7 7 0 0, 9 0 0, 2 2 4."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "cancelled": 0,
+    "outcome": [
+      "message",
+      "handover"
+    ]
+  }
+}

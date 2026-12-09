@@ -1,0 +1,92 @@
+{
+  "id": "book-unknown-service",
+  "category": "booking",
+  "description": "The caller asks for tyre fitting, which isn't a listed service, and books a puncture repair instead.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "Do you do tyre fitting? I'd like to book that for Saturday.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "tyre-fitting",
+                "date": "2026-12-12"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Tyre fitting isn't one of our workshop services. The closest is a puncture repair, or I can take a message for the workshop. Which would you prefer?"
+        }
+      ]
+    },
+    {
+      "caller": "A puncture repair then, Saturday morning.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "puncture-repair",
+                "date": "2026-12-12"
+              }
+            }
+          ]
+        },
+        {
+          "say": "On Saturday morning I have nine, half past nine or ten. Which would you like?"
+        }
+      ]
+    },
+    {
+      "caller": "Half nine. Ken Valve, 07700 900207.",
+      "replies": [
+        {
+          "say": "A puncture repair on Saturday the twelfth at half past nine, for Ken Valve on 0 7 7 0 0, 9 0 0, 2 0 7. Shall I book it?"
+        }
+      ]
+    },
+    {
+      "caller": "Yes please.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "book_appointment",
+              "input": {
+                "service": "puncture-repair",
+                "date": "2026-12-12",
+                "time": "09:30",
+                "name": "Ken Valve",
+                "phone": "07700 900207"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Booked, reference Q B 1 0 0 0 1. It's twelve pounds."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "puncture-repair",
+        "date": "2026-12-12",
+        "time": "09:30",
+        "name": "Ken Valve",
+        "phone": "07700 900207"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "booked"
+  }
+}

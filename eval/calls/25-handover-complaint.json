@@ -1,0 +1,43 @@
+{
+  "id": "handover-complaint",
+  "category": "handover",
+  "description": "An unhappy customer complaining about a service; put through to a person.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "My bike came back from a service last week and the gears are worse than before. I'm really not happy.",
+      "replies": [
+        {
+          "say": "I'm sorry to hear that.",
+          "tools": [
+            {
+              "name": "transfer_to_person",
+              "input": {
+                "reason": "complaint",
+                "summary": "Unhappy with a service last week: the gears are worse than before."
+              }
+            }
+          ]
+        },
+        {
+          "say": "I'm putting you through to the workshop desk now."
+        }
+      ]
+    },
+    {
+      "caller": "Hello?",
+      "replies": [
+        {
+          "say": "This line is never reached."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "messages": 0,
+    "handover": "complaint",
+    "outcome": "handover"
+  }
+}

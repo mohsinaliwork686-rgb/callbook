@@ -1,0 +1,65 @@
+{
+  "id": "move-by-reference",
+  "category": "move",
+  "description": "The caller moves a booking with its reference and phone number.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [
+    {
+      "service": "basic-service",
+      "date": "2026-12-10",
+      "time": "10:00",
+      "name": "Bea Spoke",
+      "phone": "01632 960555"
+    }
+  ],
+  "turns": [
+    {
+      "caller": "I need to move my booking, QB-10001, to Friday at two. My number's 01632 960555.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "basic-service",
+                "date": "2026-12-11",
+                "after": "14:00"
+              }
+            }
+          ]
+        },
+        {
+          "tools": [
+            {
+              "name": "move_appointment",
+              "input": {
+                "reference": "QB-10001",
+                "phone": "01632 960555",
+                "date": "2026-12-11",
+                "time": "14:00"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Done. Your basic service is now on Friday the eleventh at two."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "basic-service",
+        "date": "2026-12-11",
+        "time": "14:00",
+        "name": "Bea Spoke",
+        "phone": "01632 960555"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "moved"
+  }
+}

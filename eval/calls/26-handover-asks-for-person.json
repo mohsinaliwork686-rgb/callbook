@@ -1,0 +1,34 @@
+{
+  "id": "handover-asks-for-person",
+  "category": "handover",
+  "description": "The caller asks for a real person straight away.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "Can I speak to a real person, please?",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "transfer_to_person",
+              "input": {
+                "reason": "asked for a person",
+                "summary": "Caller asked to speak to a person."
+              }
+            }
+          ]
+        },
+        {
+          "say": "Of course. Putting you through to the workshop desk now."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "messages": 0,
+    "handover": "asked for a person",
+    "outcome": "handover"
+  }
+}

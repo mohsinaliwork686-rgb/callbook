@@ -1,0 +1,74 @@
+{
+  "id": "book-wont-fit-before-closing",
+  "category": "booking",
+  "description": "A full service late on Saturday afternoon won't finish by closing time; the latest start is offered.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "Can you do a full service this Saturday at four?",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "full-service",
+                "date": "2026-12-12",
+                "after": "15:00"
+              }
+            }
+          ]
+        },
+        {
+          "say": "A full service takes two and a half hours, so on Saturday the latest start is half past three. I could do three or half past three. Would either work?"
+        }
+      ]
+    },
+    {
+      "caller": "Half three then. Omar Brake, 07700 900205.",
+      "replies": [
+        {
+          "say": "A full service on Saturday the twelfth at half past three, for Omar Brake on 0 7 7 0 0, 9 0 0, 2 0 5. Shall I book it?"
+        }
+      ]
+    },
+    {
+      "caller": "Yes.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "book_appointment",
+              "input": {
+                "service": "full-service",
+                "date": "2026-12-12",
+                "time": "15:30",
+                "name": "Omar Brake",
+                "phone": "07700 900205"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Booked, reference Q B 1 0 0 0 1. It's ninety-five pounds and ready the same day."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "full-service",
+        "date": "2026-12-12",
+        "time": "15:30",
+        "name": "Omar Brake",
+        "phone": "07700 900205"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "booked"
+  }
+}

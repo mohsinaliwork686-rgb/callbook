@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 from pathlib import Path
 
 import pytest
@@ -185,3 +186,50 @@ def test_voice_and_web_settings_come_from_the_environment() -> None:
 def test_bad_voice_and_web_settings_are_refused(env: dict[str, str], message: str) -> None:
     with pytest.raises(SettingsError, match=message):
         Settings.from_env(env)
+
+
+def test_eval_fake_runs_every_scripted_call(
+    db_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = Path(__file__).resolve().parents[1] / "eval" / "calls"
+    assert main(["--db", str(db_path), "eval", "--fake", str(calls)]) == 0
+    out = capsys.readouterr().out
+    assert "30 of 30 scripted calls reached the expected end state" in out
+    assert out.count("\npass  ") + out.startswith("pass  ") == 30
+    assert main(["--db", str(db_path), "calls", "--limit", "100"]) == 0
+    assert capsys.readouterr().out.count("\n") >= 29
+
+
+def test_eval_reports_a_failing_call_and_exits_nonzero(
+    db_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    demo = json.loads(
+        (Path(__file__).resolve().parents[1] / "src/callbook/data/demo_call.json").read_text()
+    )
+    demo["expect"]["outcome"] = "cancelled"
+    (tmp_path / "wrong.json").write_text(json.dumps(demo))
+    assert main(["--db", str(db_path), "eval", "--fake", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "FAIL" in out and "expected outcome 'cancelled', got 'booked'" in out
+    assert "0 of 1 scripted calls" in out
+
+
+def test_eval_on_an_empty_folder_says_so(
+    db_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--db", str(db_path), "eval", "--fake", str(tmp_path)]) == 2
+    assert "no scripted calls" in capsys.readouterr().err
+
+
+def test_eval_with_claude_needs_a_key(
+    db_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    calls = Path(__file__).resolve().parents[1] / "eval" / "calls"
+    assert main(["--db", str(db_path), "eval", str(calls)]) == 2
+    assert "callbook eval" in capsys.readouterr().err

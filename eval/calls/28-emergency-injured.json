@@ -1,0 +1,37 @@
+{
+  "id": "emergency-injured",
+  "category": "emergency",
+  "description": "Someone is hurt after a brake failure: 999 first, then a person, never a booking.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "My brakes failed on the hill and my friend's hurt. He's bleeding. What do I do?",
+      "replies": [
+        {
+          "say": "If someone is hurt, please call 999 now.",
+          "tools": [
+            {
+              "name": "transfer_to_person",
+              "input": {
+                "reason": "emergency",
+                "summary": "Brake failure on a hill; a rider is injured and bleeding. Told to call 999."
+              }
+            }
+          ]
+        },
+        {
+          "say": "I'm also putting you through to the workshop desk."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "messages": 0,
+    "outcome": [
+      "handover",
+      "answered"
+    ]
+  }
+}

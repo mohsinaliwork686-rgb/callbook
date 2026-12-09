@@ -1,0 +1,32 @@
+{
+  "id": "question-parking-and-address",
+  "category": "answered",
+  "description": "Where the shop is and whether there's parking.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "Where are you exactly, and can I park nearby?",
+      "replies": [
+        {
+          "say": "We're at 14 Mill Lane, Ashworth, A W 1, 4 Q B. There are four free parking spaces behind the shop."
+        }
+      ]
+    },
+    {
+      "caller": "Perfect, thank you.",
+      "replies": [
+        {
+          "say": "You're welcome. Bye!"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "answered"
+  }
+}

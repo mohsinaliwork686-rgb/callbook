@@ -1,0 +1,102 @@
+{
+  "id": "move-to-taken-slot",
+  "category": "move",
+  "description": "The new time has been taken by the time the move is made; the tool refuses with the nearest free times.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [
+    {
+      "service": "basic-service",
+      "date": "2026-12-11",
+      "time": "09:00",
+      "name": "Ella Wheel",
+      "phone": "07700 900213"
+    },
+    {
+      "service": "basic-service",
+      "date": "2026-12-11",
+      "time": "14:00",
+      "name": "Cal Crank",
+      "phone": "07700 900303"
+    },
+    {
+      "service": "basic-service",
+      "date": "2026-12-11",
+      "time": "14:00",
+      "name": "Dee Disc",
+      "phone": "07700 900304"
+    }
+  ],
+  "turns": [
+    {
+      "caller": "Can you move QB-10001 to Friday at two? My number is 07700 900213.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "move_appointment",
+              "input": {
+                "reference": "QB-10001",
+                "phone": "07700 900213",
+                "date": "2026-12-11",
+                "time": "14:00"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Two o'clock on Friday has just been taken. The nearest free times are one and three. Would either work?"
+        }
+      ]
+    },
+    {
+      "caller": "Three, then.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "move_appointment",
+              "input": {
+                "reference": "QB-10001",
+                "phone": "07700 900213",
+                "date": "2026-12-11",
+                "time": "15:00"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Done. Your basic service is now on Friday at three."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "basic-service",
+        "date": "2026-12-11",
+        "time": "15:00",
+        "name": "Ella Wheel",
+        "phone": "07700 900213"
+      },
+      {
+        "service": "basic-service",
+        "date": "2026-12-11",
+        "time": "14:00",
+        "name": "Cal Crank",
+        "phone": "07700 900303"
+      },
+      {
+        "service": "basic-service",
+        "date": "2026-12-11",
+        "time": "14:00",
+        "name": "Dee Disc",
+        "phone": "07700 900304"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "moved"
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "id": "book-slot-taken",
+  "category": "booking",
+  "description": "The caller wants a time both benches already have; the receptionist offers the nearest free ones.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [
+    {
+      "service": "basic-service",
+      "date": "2026-12-10",
+      "time": "10:00",
+      "name": "Ann Axle",
+      "phone": "07700 900301"
+    },
+    {
+      "service": "basic-service",
+      "date": "2026-12-10",
+      "time": "10:00",
+      "name": "Ben Bolt",
+      "phone": "07700 900302"
+    }
+  ],
+  "turns": [
+    {
+      "caller": "I'd like a basic service on Thursday at ten, please.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "basic-service",
+                "date": "2026-12-10",
+                "after": "10:00"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Ten on Thursday has gone, I'm afraid. The nearest free times are eleven and half past eleven. Would either work?"
+        }
+      ]
+    },
+    {
+      "caller": "Eleven then. Sam Derailleur, 07700 900203.",
+      "replies": [
+        {
+          "say": "A basic service on Thursday the tenth at eleven, for Sam Derailleur on 0 7 7 0 0, 9 0 0, 2 0 3. Shall I book it?"
+        }
+      ]
+    },
+    {
+      "caller": "Yes, go ahead.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "book_appointment",
+              "input": {
+                "service": "basic-service",
+                "date": "2026-12-10",
+                "time": "11:00",
+                "name": "Sam Derailleur",
+                "phone": "07700 900203"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Done. Your reference is Q B 1 0 0 0 3."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "basic-service",
+        "date": "2026-12-10",
+        "time": "10:00",
+        "name": "Ann Axle",
+        "phone": "07700 900301"
+      },
+      {
+        "service": "basic-service",
+        "date": "2026-12-10",
+        "time": "10:00",
+        "name": "Ben Bolt",
+        "phone": "07700 900302"
+      },
+      {
+        "service": "basic-service",
+        "date": "2026-12-10",
+        "time": "11:00",
+        "name": "Sam Derailleur",
+        "phone": "07700 900203"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "booked"
+  }
+}

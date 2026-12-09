@@ -1,0 +1,73 @@
+{
+  "id": "move-inside-two-hours",
+  "category": "move",
+  "description": "A booking less than two hours away can't be moved; a message is taken for the workshop.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [
+    {
+      "service": "puncture-repair",
+      "date": "2026-12-08",
+      "time": "11:30",
+      "name": "Nina Hub",
+      "phone": "07700 900214"
+    }
+  ],
+  "turns": [
+    {
+      "caller": "I'm running late for my half eleven today. Can I move it to this afternoon? It's QB-10001, 07700 900214.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "move_appointment",
+              "input": {
+                "reference": "QB-10001",
+                "phone": "07700 900214",
+                "date": "2026-12-08",
+                "time": "15:00"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Your appointment is less than two hours away, so I can't move it now. I can take a message for the workshop to call you back. Would that help?"
+        }
+      ]
+    },
+    {
+      "caller": "Yes please. I'm Nina Hub.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "take_message",
+              "input": {
+                "name": "Nina Hub",
+                "phone": "07700 900214",
+                "message": "Running late for her 11:30 puncture repair today (QB-10001) and would like to move it to this afternoon."
+              }
+            }
+          ]
+        },
+        {
+          "say": "Done. The workshop will call you back on 0 7 7 0 0, 9 0 0, 2 1 4."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "puncture-repair",
+        "date": "2026-12-08",
+        "time": "11:30",
+        "name": "Nina Hub",
+        "phone": "07700 900214"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 1,
+    "handover": false,
+    "outcome": "message"
+  }
+}

@@ -5,12 +5,20 @@ fake.
 The same file serves two purposes. With its replies, it is a demo and a test: the engine, tools
 and store run for real while the model's side is fixed. Without them, it is one of the measured
 calls: the caller's lines go to the real model and the end state is checked against the store,
-never against the wording (plan, section 5i)."""
+never against the wording (plan, section 5i).
+
+Two kinds of caller line need no words: an empty line is a silence (the receptionist's fixed
+"are you still there?" lines answer it, as in a voice call), and `interrupt_after_words` on a turn
+means the caller talks over that turn's reply once they have heard that many words of it, which
+goes through the same `interrupted()` path as barge-in in a voice call. An expected outcome can be
+a list when more than one is right: a question the notes don't cover may end in a message or a
+hand-over."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from importlib import resources
@@ -18,7 +26,7 @@ from itertools import count
 from pathlib import Path
 from typing import Any, Protocol
 
-from callbook.brain import Conversation, Event
+from callbook.brain import Conversation, Event, Say, TurnEnded
 from callbook.business import Business
 from callbook.calls import CallLog
 from callbook.clock import FixedClock
@@ -48,13 +56,14 @@ class Expectation:
     cancelled: int | None = None
     messages: int | None = None
     handover: bool | str | None = None  # True/False, or the reason it should have
-    outcome: str | None = None
+    outcome: str | tuple[str, ...] | None = None  # one outcome, or any of several
 
 
 @dataclass(frozen=True)
 class ScriptTurn:
-    caller: str
+    caller: str  # empty: the caller says nothing
     replies: tuple[ScriptedReply, ...] = ()
+    interrupt_after_words: int | None = None
 
 
 @dataclass(frozen=True)
@@ -65,11 +74,12 @@ class CallScript:
     setup: tuple[dict[str, str], ...]
     turns: tuple[ScriptTurn, ...]
     expect: Expectation
+    category: str = ""
 
     def fake_llm(self, **kw: Any) -> ScriptedLLM:
         """The scripted model: every turn's replies, in order."""
         replies = [reply for turn in self.turns for reply in turn.replies]
-        if not replies:
+        if not replies and any(turn.caller.strip() for turn in self.turns):
             raise ScriptError(f"{self.id}: has no model replies, so it can't run with the fake")
         return ScriptedLLM.of(replies, **kw)
 
@@ -78,6 +88,7 @@ class CallObserver(Protocol):
     def greeting(self, text: str) -> None: ...
     def caller(self, text: str) -> None: ...
     def event(self, event: Event) -> None: ...
+    def note(self, text: str) -> None: ...
 
 
 @dataclass
@@ -117,17 +128,19 @@ def parse_script(data: dict[str, Any], business: Business, *, source: str) -> Ca
             ScriptTurn(
                 caller=str(t["caller"]),
                 replies=tuple(_reply(r) for r in t.get("replies", [])),
+                interrupt_after_words=_whole(t.get("interrupt_after_words")),
             )
             for t in data["turns"]
         )
         expect_data = data.get("expect", {})
         bookings = expect_data.get("bookings")
+        outcome = expect_data.get("outcome")
         expect = Expectation(
             bookings=None if bookings is None else tuple(_expected(b) for b in bookings),
             cancelled=expect_data.get("cancelled"),
             messages=expect_data.get("messages"),
             handover=expect_data.get("handover"),
-            outcome=expect_data.get("outcome"),
+            outcome=tuple(str(o) for o in outcome) if isinstance(outcome, list) else outcome,
         )
         return CallScript(
             id=str(data["id"]),
@@ -136,6 +149,7 @@ def parse_script(data: dict[str, Any], business: Business, *, source: str) -> Ca
             setup=tuple(data.get("setup", [])),
             turns=turns,
             expect=expect,
+            category=str(data.get("category", "")),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise ScriptError(f"{source}: {exc!r}") from exc
@@ -144,6 +158,14 @@ def parse_script(data: dict[str, Any], business: Business, *, source: str) -> Ca
 def _reply(data: dict[str, Any]) -> ScriptedReply:
     calls = tuple(ToolCall(str(c["name"]), dict(c["input"])) for c in data.get("tools", []))
     return ScriptedReply(text=str(data.get("say", "")), tool_calls=calls)
+
+
+def _whole(value: object) -> int | None:
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ValueError(f"interrupt_after_words must be a whole number, not {value!r}")
+    return value
 
 
 def _expected(data: dict[str, Any]) -> ExpectedBooking:
@@ -215,11 +237,33 @@ async def run_script(
     for turn in script.turns:
         if conversation.ended:
             break
+        if not turn.caller.strip():
+            line = conversation.caller_silent()
+            if observer:
+                observer.note("the caller says nothing")
+                observer.event(Say(line))
+                observer.event(TurnEnded(line, None, failed=False))
+            continue
         if observer:
             observer.caller(turn.caller)
-        async for event in conversation.turn(turn.caller):
+        heard: list[str] = []
+        cut = False
+        async with aclosing(conversation.turn(turn.caller)) as events:
+            async for event in events:
+                if observer:
+                    observer.event(event)
+                if isinstance(event, Say) and turn.interrupt_after_words is not None:
+                    heard.append(event.text)
+                    words = "".join(heard).split()
+                    if len(words) >= turn.interrupt_after_words:
+                        cut = True
+                        break
+        if cut:
+            assert turn.interrupt_after_words is not None
+            words = "".join(heard).split()[: turn.interrupt_after_words]
+            conversation.interrupted(" ".join(words))
             if observer:
-                observer.event(event)
+                observer.note("the caller talks over the receptionist")
     outcome = conversation.finish()
     problems = check(script.expect, store, outcome, conversation)
     return ScriptRun(script, conversation.recorder.id, outcome, problems)
@@ -259,7 +303,11 @@ def check(
         ):
             got = handover.reason if handover else "none"
             problems.append(f"expected a hand-over for {expect.handover!r}, got {got}")
-    if expect.outcome is not None and outcome != expect.outcome:
+    if isinstance(expect.outcome, tuple):
+        if outcome not in expect.outcome:
+            either = " or ".join(repr(o) for o in expect.outcome)
+            problems.append(f"expected outcome {either}, got {outcome!r}")
+    elif expect.outcome is not None and outcome != expect.outcome:
         problems.append(f"expected outcome {expect.outcome!r}, got {outcome!r}")
     return problems
 

@@ -1,0 +1,74 @@
+{
+  "id": "book-puncture-today",
+  "category": "booking",
+  "description": "A puncture repair later the same day, around lunchtime.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "I've got a flat tyre. Can you fix it today, around lunchtime? It's Priya Spoke, 07700 900202.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "puncture-repair",
+                "date": "2026-12-08",
+                "after": "12:00"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Today I can do twelve, half past twelve or one. Which suits you?"
+        }
+      ]
+    },
+    {
+      "caller": "Half twelve is perfect.",
+      "replies": [
+        {
+          "say": "A puncture repair today at half past twelve, for Priya Spoke on 0 7 7 0 0, 9 0 0, 2 0 2. Shall I book it?"
+        }
+      ]
+    },
+    {
+      "caller": "Yes.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "book_appointment",
+              "input": {
+                "service": "puncture-repair",
+                "date": "2026-12-08",
+                "time": "12:30",
+                "name": "Priya Spoke",
+                "phone": "07700 900202"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Booked. Your reference is Q B 1 0 0 0 1. It's twelve pounds and done while you wait."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "puncture-repair",
+        "date": "2026-12-08",
+        "time": "12:30",
+        "name": "Priya Spoke",
+        "phone": "07700 900202"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "booked"
+  }
+}

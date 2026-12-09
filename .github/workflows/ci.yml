@@ -40,3 +40,5 @@ jobs:
       - run: pytest
       # The scripted demo call, through the installed command, as the README shows it.
       - run: callbook chat --fake
+      # The 30 scripted calls, with their own model replies; each must reach its end state.
+      - run: callbook eval --fake

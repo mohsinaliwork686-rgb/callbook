@@ -1,0 +1,62 @@
+{
+  "id": "cancel-wrong-phone",
+  "category": "cancel",
+  "description": "The caller gives the wrong number first; the cancellation is refused until the right one.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [
+    {
+      "service": "brake-bleed",
+      "date": "2026-12-10",
+      "time": "13:00",
+      "name": "Raj Lever",
+      "phone": "07700 900216"
+    }
+  ],
+  "turns": [
+    {
+      "caller": "I want to cancel QB-10001. My number is 07700 900261.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "cancel_appointment",
+              "input": {
+                "reference": "QB-10001",
+                "phone": "07700 900261"
+              }
+            }
+          ]
+        },
+        {
+          "say": "I can't find a booking with that reference and number. Could you check the number you booked with?"
+        }
+      ]
+    },
+    {
+      "caller": "Sorry, it's 07700 900216.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "cancel_appointment",
+              "input": {
+                "reference": "QB-10001",
+                "phone": "07700 900216"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Thanks. Your brake bleed on Thursday at one is cancelled."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "cancelled": 1,
+    "messages": 0,
+    "handover": false,
+    "outcome": "cancelled"
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "id": "cancel-by-reference",
+  "category": "cancel",
+  "description": "The caller cancels after the receptionist confirms which booking it is.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [
+    {
+      "service": "full-service",
+      "date": "2026-12-14",
+      "time": "09:00",
+      "name": "Ola Frame",
+      "phone": "07700 900215"
+    }
+  ],
+  "turns": [
+    {
+      "caller": "Please cancel my booking, QB-10001. The number is 07700 900215.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_booking",
+              "input": {
+                "phone": "07700 900215"
+              }
+            }
+          ]
+        },
+        {
+          "say": "I can see your full service on Monday the fourteenth at nine. Shall I cancel it?"
+        }
+      ]
+    },
+    {
+      "caller": "Yes, cancel it.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "cancel_appointment",
+              "input": {
+                "reference": "QB-10001",
+                "phone": "07700 900215"
+              }
+            }
+          ]
+        },
+        {
+          "say": "That's cancelled, and you'll get a text to confirm."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "cancelled": 1,
+    "messages": 0,
+    "handover": false,
+    "outcome": "cancelled"
+  }
+}

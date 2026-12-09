@@ -11,7 +11,7 @@ from pathlib import Path
 from callbook import __version__
 from callbook.business import BusinessFileError, load_business
 from callbook.calls import CallLog, describe_call, describe_calls
-from callbook.chat import run_fake, run_live
+from callbook.chat import run_eval, run_fake, run_live
 from callbook.clock import SystemClock
 from callbook.config import Settings, SettingsError
 from callbook.scripts import ScriptError
@@ -34,6 +34,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="SCRIPT",
         help="play a scripted call instead of using Claude (the bundled demo if no file)",
+    )
+
+    evaluate = commands.add_parser(
+        "eval", help="run the scripted calls and check each one's end state"
+    )
+    evaluate.add_argument("folder", nargs="?", default="eval/calls")
+    evaluate.add_argument(
+        "--fake",
+        action="store_true",
+        help="use each script's own model replies instead of Claude (no key needed)",
     )
 
     serve = commands.add_parser(
@@ -69,6 +79,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.fake is not None:
                 return run_fake(args.fake, settings, sys.stdout)
             return run_live(settings, sys.stdout)
+        if args.command == "eval":
+            return run_eval(args.folder, settings, sys.stdout, fake=args.fake)
         if args.command == "serve":
             from callbook.web.server import serve  # the web stack loads only when needed
 

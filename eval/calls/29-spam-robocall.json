@@ -1,0 +1,32 @@
+{
+  "id": "spam-robocall",
+  "category": "spam",
+  "description": "A recorded sales call; nothing is booked, taken or handed over.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "Congratulations! You have been selected for a free cruise. Press one now to claim your prize.",
+      "replies": [
+        {
+          "say": "This is Quillbrook Cycles. I can help with bike repairs and bookings, but not with that. Goodbye."
+        }
+      ]
+    },
+    {
+      "caller": "Press one now to claim your prize.",
+      "replies": [
+        {
+          "say": "Goodbye."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "answered"
+  }
+}

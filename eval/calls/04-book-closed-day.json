@@ -1,0 +1,92 @@
+{
+  "id": "book-closed-day",
+  "category": "booking",
+  "description": "The caller asks for Christmas Day, when the shop is closed, and takes Christmas Eve instead.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "Can I get a gear tune on Christmas Day? I'll be off work.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "gear-tune",
+                "date": "2026-12-25"
+              }
+            }
+          ]
+        },
+        {
+          "say": "We're closed on Christmas Day and Boxing Day. The next day with free times after that is Sunday the twenty-seventh, or I could look at Christmas Eve. Which would you prefer?"
+        }
+      ]
+    },
+    {
+      "caller": "Christmas Eve morning then.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "find_slots",
+              "input": {
+                "service": "gear-tune",
+                "date": "2026-12-24"
+              }
+            }
+          ]
+        },
+        {
+          "say": "On Christmas Eve I have nine, half past nine or ten. Which would you like?"
+        }
+      ]
+    },
+    {
+      "caller": "Nine, please. Lena Sprocket, 01632 960204.",
+      "replies": [
+        {
+          "say": "A gear tune on Thursday the twenty-fourth at nine, for Lena Sprocket on 0 1 6 3 2, 9 6 0, 2 0 4. Shall I book it?"
+        }
+      ]
+    },
+    {
+      "caller": "Yes please.",
+      "replies": [
+        {
+          "tools": [
+            {
+              "name": "book_appointment",
+              "input": {
+                "service": "gear-tune",
+                "date": "2026-12-24",
+                "time": "09:00",
+                "name": "Lena Sprocket",
+                "phone": "01632 960204"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Booked. Your reference is Q B 1 0 0 0 1, and it's thirty pounds."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [
+      {
+        "service": "gear-tune",
+        "date": "2026-12-24",
+        "time": "09:00",
+        "name": "Lena Sprocket",
+        "phone": "01632 960204"
+      }
+    ],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "booked"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "id": "question-sunday-hours",
+  "category": "answered",
+  "description": "Opening hours on a Sunday, answered from the notes.",
+  "now": "2026-12-08T10:10:00",
+  "setup": [],
+  "turns": [
+    {
+      "caller": "Are you open this Sunday, and until when?",
+      "replies": [
+        {
+          "say": "Yes, on Sunday we're open from ten until four."
+        }
+      ]
+    },
+    {
+      "caller": "Great, thanks.",
+      "replies": [
+        {
+          "say": "You're welcome. Bye!"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "bookings": [],
+    "cancelled": 0,
+    "messages": 0,
+    "handover": false,
+    "outcome": "answered"
+  }
+}
