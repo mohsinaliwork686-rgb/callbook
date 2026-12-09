@@ -28,6 +28,35 @@ _SEGMENT_ENDS = (0x3F, 0x7F, 0xFF, 0x1FF, 0x3FF, 0x7FF, 0xFFF, 0x1FFF)
 
 
 @dataclass(frozen=True)
+class AudioFormat:
+    """How one call's audio travels, both ways: the phone's μ-law at 8 kHz, or the browser's
+    16-bit PCM at 16 kHz. Deepgram is asked for the same format in and out (plan, section 5g)."""
+
+    encoding: str  # Deepgram's names: "mulaw" or "linear16"
+    sample_rate: int
+
+    @property
+    def sample_width(self) -> int:
+        return 1 if self.encoding == "mulaw" else 2
+
+    @property
+    def bytes_per_second(self) -> int:
+        return self.sample_rate * self.sample_width
+
+    @property
+    def frame_bytes(self) -> int:
+        """One 20 ms frame: 160 bytes for the phone, 640 for the browser."""
+        return frame_bytes(self.sample_rate, FRAME_MS, self.sample_width)
+
+    def seconds(self, size: int) -> float:
+        return size / self.bytes_per_second
+
+
+PHONE = AudioFormat("mulaw", PHONE_RATE)
+BROWSER = AudioFormat("linear16", BROWSER_RATE)
+
+
+@dataclass(frozen=True)
 class AudioChunk:
     pcm: bytes
     rate: int

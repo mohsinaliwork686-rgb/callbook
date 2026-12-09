@@ -1,22 +1,37 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from callbook.audio import BROWSER, PHONE
 from callbook.listen import (
+    CLOSE_STREAM,
+    KEEP_ALIVE,
     CallerFinished,
+    DeepgramListener,
+    Listener,
+    ListenError,
     ListenEvent,
+    Recorded,
     ReplayListener,
+    ScriptedCaller,
     SpeechStarted,
     TurnDetector,
     Words,
     auth_header,
     listen_url,
+    read_recording,
+    write_recording,
 )
+from callbook.sockets import SocketError
 from tests.deepgram_messages import results, speech_started, utterance_end
+from tests.fake_socket import ScriptedSocket, connector
 
 
 def feed_all(messages: list[dict[str, Any]]) -> list[ListenEvent]:
@@ -170,3 +185,216 @@ def test_a_closed_replay_listener_stops() -> None:
         return out
 
     assert [e.text for e in finished(asyncio.run(run()))] == ["one"]
+
+
+# ---------------------------------------------------------------------------- deepgram's stream
+
+
+def test_opening_the_stream_sends_the_key_and_asks_for_the_calls_format() -> None:
+    socket = ScriptedSocket()
+
+    async def run() -> DeepgramListener:
+        return await DeepgramListener.open(
+            "dg-key", PHONE, endpointing_ms=400, connect=connector(socket)
+        )
+
+    listener = asyncio.run(run())
+    assert socket.headers == {"Authorization": "Token dg-key"}
+    params = parse_qs(urlparse(socket.url).query)
+    assert params["encoding"] == ["mulaw"] and params["sample_rate"] == ["8000"]
+    assert params["endpointing"] == ["400"]
+    assert listener.format == PHONE
+
+
+def test_a_refused_stream_says_why() -> None:
+    async def refuse(url: str, headers: Mapping[str, str]) -> ScriptedSocket:
+        raise SocketError("HTTP 401: Invalid credentials.")
+
+    async def run() -> None:
+        await DeepgramListener.open("bad", PHONE, connect=refuse)
+
+    with pytest.raises(ListenError, match="401: Invalid credentials"):
+        asyncio.run(run())
+
+
+def test_audio_goes_out_raw_and_results_come_back_as_turns() -> None:
+    async def run() -> tuple[ScriptedSocket, DeepgramListener, list[ListenEvent]]:
+        socket = ScriptedSocket()
+        listener = DeepgramListener(socket, PHONE)
+        await listener.send(b"\xff" * 160)
+        await listener.send(b"\x7f" * 160)
+        await listener.send(b"")  # nothing to send
+        socket.push({"type": "Metadata", "request_id": "req-1"})
+        socket.push(results("Basic service, please.", final=True, speech_final=True, end=0.04))
+        socket.push(b"\x00")  # Deepgram doesn't send binary frames; ignored if it does
+        socket.close_with(1000)
+        events = [e async for e in listener.events()]
+        return socket, listener, events
+
+    socket, listener, events = asyncio.run(run())
+    assert socket.audio() == b"\xff" * 160 + b"\x7f" * 160
+    assert [e.text for e in finished(events)] == ["Basic service, please."]
+    assert listener.request_id == "req-1"
+    assert listener.audio_bytes == 320 and listener.audio_seconds == pytest.approx(0.04)
+    # Each message is kept with the audio time it arrived at: the replay format.
+    assert [r.audio_s for r in listener.recording] == [0.04, 0.04]
+    assert listener.recording[1].message["speech_final"] is True
+
+
+def test_keep_alive_goes_out_as_text_only_when_no_audio_does() -> None:
+    async def run() -> tuple[int, int, list[dict[str, Any]]]:
+        socket = ScriptedSocket()
+        listener = DeepgramListener(socket, BROWSER, keepalive_seconds=0.05)
+        reader = asyncio.create_task(drain(listener))
+        for _ in range(15):  # audio every 10 ms for 150 ms: no keep-alive needed
+            await listener.send(bytes(640))
+            await asyncio.sleep(0.01)
+        while_talking = listener.keepalives
+        await asyncio.sleep(0.2)  # silence: keep-alives every 50 ms
+        when_quiet = listener.keepalives
+        await listener.close()
+        await reader
+        return while_talking, when_quiet, socket.texts()
+
+    while_talking, when_quiet, texts = asyncio.run(run())
+    assert while_talking == 0
+    assert when_quiet >= 2
+    assert texts[:when_quiet] == [KEEP_ALIVE] * when_quiet
+    assert texts[-1] == CLOSE_STREAM
+
+
+def test_closing_asks_for_the_last_results_and_waits_for_them() -> None:
+    def deepgram(socket: ScriptedSocket, message: str | bytes) -> None:
+        if message == json.dumps(CLOSE_STREAM):
+            socket.push(results("Thanks, bye.", final=True, speech_final=True))
+            socket.push({"type": "Metadata", "request_id": "req-2"})
+            socket.close_with(1000)
+
+    async def run() -> tuple[ScriptedSocket, list[ListenEvent]]:
+        socket = ScriptedSocket(answer=deepgram)
+        listener = DeepgramListener(socket, PHONE)
+        seen: list[ListenEvent] = []
+
+        async def read() -> None:
+            seen.extend([e async for e in listener.events()])
+
+        reader = asyncio.create_task(read())
+        await asyncio.sleep(0)
+        await listener.close()
+        await reader
+        await listener.send(bytes(160))  # after closing: dropped, no error
+        return socket, seen
+
+    socket, events = asyncio.run(run())
+    assert [e.text for e in finished(events)] == ["Thanks, bye."]
+    assert socket.closed and socket.audio() == b""
+
+
+def test_an_abnormal_close_is_an_error_with_deepgrams_reason() -> None:
+    async def run() -> None:
+        socket = ScriptedSocket([results("Hello", final=False)])
+        socket.close_with(1011, "NET-0001")
+        listener = DeepgramListener(socket, PHONE)
+        await drain(listener)
+
+    with pytest.raises(ListenError, match="1011 NET-0001"):
+        asyncio.run(run())
+
+
+def test_sending_into_a_dropped_stream_doesnt_raise() -> None:
+    async def run() -> DeepgramListener:
+        socket = ScriptedSocket()
+        socket.closed = True
+        listener = DeepgramListener(socket, PHONE)
+        await listener.send(bytes(160))
+        await listener.send(bytes(160))
+        return listener
+
+    assert asyncio.run(run()).audio_bytes == 0
+
+
+def test_a_recording_round_trips_through_a_file(tmp_path: Path) -> None:
+    recording = [
+        Recorded(0.0, {"type": "Metadata", "request_id": "x"}),
+        Recorded(1.24, results("Half nine.", final=True, speech_final=True, end=1.2)),
+    ]
+    write_recording(tmp_path / "call.jsonl", recording)
+    assert read_recording(tmp_path / "call.jsonl") == recording
+    assert len((tmp_path / "call.jsonl").read_text().splitlines()) == 2
+
+
+# ---------------------------------------------------------------------------- replay by audio
+
+
+def test_a_recorded_replay_waits_for_the_audio_it_was_heard_in() -> None:
+    recording = [
+        Recorded(0.5, results("Can I book", final=False, end=0.5)),
+        Recorded(1.0, results("Can I book a puncture repair?", final=True, speech_final=True)),
+    ]
+
+    async def run() -> list[tuple[float, ListenEvent]]:
+        listener = ReplayListener(recording, audio_format=PHONE, keep_audio=True)
+        seen: list[tuple[float, ListenEvent]] = []
+
+        async def read() -> None:
+            async for event in listener.events():
+                seen.append((listener.audio_seconds, event))
+
+        reader = asyncio.create_task(read())
+        for _ in range(60):  # 1.2 s of 20 ms frames
+            await listener.send(bytes(160))
+            await asyncio.sleep(0)
+        await reader
+        assert len(listener.audio) == 60 * 160
+        return seen
+
+    seen = asyncio.run(run())
+    assert seen[0][0] >= 0.5 and isinstance(seen[0][1], Words)
+    assert seen[-1][0] >= 1.0 and isinstance(seen[-1][1], CallerFinished)
+
+
+def test_a_replay_with_no_audio_coming_ends_when_closed() -> None:
+    async def run() -> list[ListenEvent]:
+        listener = ReplayListener([Recorded(1.0, utterance_end(1.0))], audio_format=PHONE)
+        reader = asyncio.create_task(drain(listener))
+        await asyncio.sleep(0.01)
+        await listener.close()
+        return await reader
+
+    assert asyncio.run(run()) == []
+
+
+# ---------------------------------------------------------------------------- the scripted caller
+
+
+def test_the_scripted_caller_speaks_only_after_the_receptionist() -> None:
+    async def run() -> list[ListenEvent]:
+        caller = ScriptedCaller(
+            ["Basic service Thursday.", "Yes."], pause=0.0, words_per_second=1000
+        )
+        events: list[ListenEvent] = []
+
+        async def read() -> None:
+            async for event in caller.events():
+                events.append(event)
+
+        reader = asyncio.create_task(read())
+        await asyncio.sleep(0.01)
+        assert events == []  # the greeting hasn't finished
+        caller.receptionist_done()
+        await asyncio.sleep(0.05)
+        assert [e.text for e in finished(events)] == ["Basic service Thursday."]
+        caller.receptionist_done()
+        await asyncio.sleep(0.05)
+        caller.receptionist_done()  # after the last reply, the caller hangs up
+        await asyncio.wait_for(reader, 1)
+        return events
+
+    events = asyncio.run(run())
+    assert [e.text for e in finished(events)] == ["Basic service Thursday.", "Yes."]
+    words = [e for e in events if isinstance(e, Words)]
+    assert words[0] == Words("Basic", final=False) and words[1].final
+
+
+async def drain(listener: Listener) -> list[ListenEvent]:
+    return [e async for e in listener.events()]

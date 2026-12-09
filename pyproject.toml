@@ -24,10 +24,16 @@ dependencies = [
   "anthropic>=2.16",
   # The shop's time zone on systems without a zone database (Windows, slim containers).
   "tzdata",
+  # The web side: the browser demo, Twilio's webhook and media stream, the calls page.
+  "fastapi>=0.160",
+  "uvicorn[standard]>=0.50",
+  # Deepgram's streaming speech-to-text and text-to-speech are WebSockets; no SDK needed.
+  "websockets>=14",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9", "ruff>=0.17", "mypy>=2.4"]
+# httpx: the web tests use Starlette's test client, which needs it.
+dev = ["pytest>=9", "ruff>=0.17", "mypy>=2.4", "httpx>=0.28"]
 
 [project.scripts]
 callbook = "callbook.cli:main"
