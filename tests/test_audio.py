@@ -10,16 +10,24 @@ from types import ModuleType
 import pytest
 
 from callbook.audio import (
+    BROWSER,
+    PHONE,
     AudioChunk,
     Framer,
+    as_pcm,
     frame_bytes,
     frames,
+    in_format,
     is_wav,
     pcm_to_ulaw,
     peak,
     read_wav,
     resample,
+    silence,
+    speech_span,
     ulaw_to_pcm,
+    wav_data,
+    write_ulaw_wav,
     write_wav,
 )
 
@@ -195,3 +203,32 @@ def test_stereo_or_non_wav_files_are_refused(tmp_path: Path) -> None:
     raw.write_bytes(bytes(100))
     with pytest.raises(ValueError, match="not a WAV"):
         read_wav(raw)
+
+
+def test_a_ulaw_wav_is_written_as_it_came_and_read_back(tmp_path: Path) -> None:
+    codes = pcm_to_ulaw(sine(300, 8000, 0.051))  # an odd number of bytes, padded in the file
+    path = tmp_path / "phone.wav"
+    write_ulaw_wav(path, codes)
+    raw = path.read_bytes()
+    assert is_wav(raw) and raw[20:22] == b"\x07\x00" and len(raw) % 2 == 0
+    assert read_wav(path) == AudioChunk(ulaw_to_pcm(codes), 8000)
+    assert wav_data(raw) == codes and wav_data(codes) == codes
+
+
+def test_audio_in_a_calls_format_and_its_silence() -> None:
+    chunk = AudioChunk(sine(300, 16000, 0.1), 16000)
+    phone = in_format(chunk, PHONE)
+    assert len(phone) == 800 and as_pcm(phone, PHONE) == ulaw_to_pcm(phone)
+    assert in_format(chunk, BROWSER) == chunk.pcm and as_pcm(chunk.pcm, BROWSER) == chunk.pcm
+    assert silence(PHONE, 160) == b"\xff" * 160 and silence(BROWSER, 640) == bytes(640)
+    assert ulaw_to_pcm(silence(PHONE, 4)) == bytes(8)
+
+
+def test_where_the_speech_is() -> None:
+    quiet = bytes(2 * 1600)  # 0.1 s at 16 kHz
+    speech = sine(200, 16000, 0.5)
+    span = speech_span(quiet + speech + quiet + quiet, 16000)
+    assert span is not None
+    start, end = span
+    assert start == pytest.approx(0.1, abs=0.02) and end == pytest.approx(0.6, abs=0.02)
+    assert speech_span(quiet, 16000) is None

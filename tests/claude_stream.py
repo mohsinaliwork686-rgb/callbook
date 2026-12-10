@@ -4,7 +4,7 @@ no network.
 
 The responses are written by hand in the documented server-sent event shape (message_start, a
 content block's start, deltas and stop, message_delta with the stop reason and usage,
-message_stop). Thursday's real runs record actual streams to sit beside them."""
+message_stop), or are bodies recorded from the real API (recording.py), served as they came."""
 
 from __future__ import annotations
 
@@ -107,12 +107,20 @@ def _block(index: int, kind: str, value: Any) -> list[str]:
     return [first, *deltas, stop]
 
 
+def _short_id(n: int) -> str:
+    return f"msg_{n:02d}"
+
+
 @dataclass
 class Recorded:
-    """Plays responses in order and keeps every request body the SDK sent."""
+    """Plays responses in order and keeps every request body the SDK sent. A response is a
+    hand-written `Streamed`, a recorded body (a string of server-sent events), or an error as
+    (status, body)."""
 
-    responses: list[Streamed | tuple[int, dict[str, Any]]]
+    responses: list[Streamed | str | tuple[int, dict[str, Any]]]
     bodies: list[dict[str, Any]] = field(default_factory=list)
+    message_id: Callable[[int], str] = _short_id
+    request_id: str = "req_test"  # the response header the SDK quotes in its errors
 
     def handler(self) -> Callable[[httpx2.Request], httpx2.Response]:
         def handle(request: httpx2.Request) -> httpx2.Response:
@@ -120,20 +128,25 @@ class Recorded:
             reply = self.responses[len(self.bodies) - 1]
             if isinstance(reply, tuple):
                 status, payload = reply
-                return httpx2.Response(status, json=payload, headers={"request-id": "req_test"})
+                return httpx2.Response(
+                    status, json=payload, headers={"request-id": self.request_id}
+                )
+            number = len(self.bodies)
+            body = reply if isinstance(reply, str) else reply.body(self.message_id(number))
             return httpx2.Response(
                 200,
-                content=reply.body(f"msg_{len(self.bodies):02d}").encode(),
-                headers={"content-type": "text/event-stream", "request-id": "req_test"},
+                content=body.encode(),
+                headers={"content-type": "text/event-stream", "request-id": self.request_id},
             )
 
         return handle
+
+    def transport(self) -> httpx2.MockTransport:
+        return httpx2.MockTransport(self.handler())
 
     def client(self) -> anthropic.AsyncAnthropic:
         return anthropic.AsyncAnthropic(
             api_key="test-no-key",
             max_retries=0,
-            http_client=anthropic.DefaultAsyncHttpxClient(
-                transport=httpx2.MockTransport(self.handler())
-            ),
+            http_client=anthropic.DefaultAsyncHttpxClient(transport=self.transport()),
         )

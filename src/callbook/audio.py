@@ -213,6 +213,56 @@ def write_wav(path: Path | str, chunk: AudioChunk) -> None:
         wav.writeframes(chunk.pcm)
 
 
+def write_ulaw_wav(path: Path | str, data: bytes, rate: int = PHONE_RATE) -> None:
+    """μ-law bytes as they are, in a WAV file (format 7), which the wave module can't write."""
+    fmt = (
+        (7).to_bytes(2, "little")  # WAVE_FORMAT_MULAW
+        + (1).to_bytes(2, "little")  # mono
+        + rate.to_bytes(4, "little")
+        + rate.to_bytes(4, "little")  # bytes a second: one a sample
+        + (1).to_bytes(2, "little")  # block align
+        + (8).to_bytes(2, "little")  # bits a sample
+    )
+    pad = b"\x00" if len(data) % 2 else b""
+    body = b"WAVE" + b"fmt " + len(fmt).to_bytes(4, "little") + fmt
+    body += b"data" + len(data).to_bytes(4, "little") + data + pad
+    Path(path).write_bytes(b"RIFF" + len(body).to_bytes(4, "little") + body)
+
+
+def wav_data(raw: bytes) -> bytes:
+    """The audio in a WAV file's bytes, or the bytes as they are if they have no header."""
+    data = _riff_chunks(raw).get(b"data")
+    return raw if data is None else data
+
+
+def in_format(chunk: AudioChunk, audio_format: AudioFormat) -> bytes:
+    """PCM at any rate as one call's audio: resampled, and μ-law for the phone."""
+    pcm = resample(chunk.pcm, chunk.rate, audio_format.sample_rate)
+    return pcm_to_ulaw(pcm) if audio_format.encoding == "mulaw" else pcm
+
+
+def as_pcm(data: bytes, audio_format: AudioFormat) -> bytes:
+    """One call's audio as 16-bit PCM at its own rate."""
+    return ulaw_to_pcm(data) if audio_format.encoding == "mulaw" else data
+
+
+def silence(audio_format: AudioFormat, size: int) -> bytes:
+    """`size` bytes of silence in a call's format: μ-law's zero is 0xFF, PCM's is 0."""
+    return (b"\xff" if audio_format.encoding == "mulaw" else b"\x00") * size
+
+
+def speech_span(pcm: bytes, rate: int, *, threshold: int = 600) -> tuple[float, float] | None:
+    """Where the speech is, in seconds: from the first 20 ms frame louder than `threshold` to the
+    end of the last one, or None if nothing is that loud. Synthetic speech has clean silence
+    around it, so a plain peak threshold finds the caller's first and last word."""
+    size = frame_bytes(rate)
+    loud = [i for i, frame in enumerate(frames(pcm, size)) if peak(frame) > threshold]
+    if not loud:
+        return None
+    seconds = FRAME_MS / 1000
+    return loud[0] * seconds, min((loud[-1] + 1) * seconds, len(pcm) / 2 / rate)
+
+
 def peak(pcm: bytes) -> int:
     samples = _samples(pcm)
     return max((abs(s) for s in samples), default=0)

@@ -17,7 +17,7 @@ hand-over."""
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
@@ -112,6 +112,25 @@ def load_script(path: Path | str, business: Business) -> CallScript:
     except (OSError, json.JSONDecodeError) as exc:
         raise ScriptError(f"{path}: {exc}") from exc
     return parse_script(data, business, source=str(path))
+
+
+def load_scripts(folder: Path | str, business: Business) -> list[CallScript]:
+    """Every scripted call in a folder, in file order."""
+    paths = sorted(Path(folder).glob("*.json"))
+    if not paths:
+        raise ScriptError(f"no scripted calls (*.json) in {folder}")
+    return [load_script(path, business) for path in paths]
+
+
+def pick_scripts(scripts: Sequence[CallScript], only: Sequence[str] | None) -> list[CallScript]:
+    """The scripts named in `only` (all of them if it's empty), in file order."""
+    if not only:
+        return list(scripts)
+    known = {s.id for s in scripts}
+    unknown = [name for name in only if name not in known]
+    if unknown:
+        raise ScriptError(f"no scripted call called {', '.join(unknown)}")
+    return [s for s in scripts if s.id in only]
 
 
 def demo_script(business: Business) -> CallScript:
