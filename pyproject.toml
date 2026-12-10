@@ -29,6 +29,8 @@ dependencies = [
   "uvicorn[standard]>=0.50",
   # Deepgram's streaming speech-to-text and text-to-speech are WebSockets; no SDK needed.
   "websockets>=14",
+  # Certificates checked against the system's trust store, for Deepgram's wss:// and https://.
+  "truststore>=0.10",
 ]
 
 [project.optional-dependencies]

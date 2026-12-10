@@ -5,6 +5,7 @@ handshakes come back as callbook's own errors."""
 from __future__ import annotations
 
 import asyncio
+import ssl
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from http import HTTPStatus
@@ -13,6 +14,7 @@ import pytest
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.http11 import Request, Response
 
+from callbook import sockets
 from callbook.sockets import SocketClosed, SocketError, connect
 
 Handler = Callable[[ServerConnection], Awaitable[None]]
@@ -97,3 +99,23 @@ def test_nothing_listening_is_a_socket_error() -> None:
 
     with pytest.raises(SocketError):
         asyncio.run(run())
+
+
+def test_secure_sockets_check_certificates_against_the_systems_trust_store(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Python's own default context can have no CA certificates at all (a Homebrew Python on
+    macOS, for one), and then every wss:// connection fails to verify."""
+    seen: list[object] = []
+
+    async def fake_connect(url: str, **kw: object) -> object:
+        seen.append(kw.get("ssl"))
+        raise OSError("not really connecting")
+
+    monkeypatch.setattr(sockets, "ws_connect", fake_connect)
+    for url in ("wss://api.deepgram.com/v1/listen", "ws://127.0.0.1:9/v1/listen"):
+        with pytest.raises(SocketError):
+            asyncio.run(connect(url, {}))
+    secure, plain = seen
+    assert isinstance(secure, ssl.SSLContext) and type(secure).__module__.startswith("truststore")
+    assert plain is None

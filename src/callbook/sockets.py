@@ -4,13 +4,20 @@ receive the next message, close.
 The real connection is the `websockets` library. Its errors become two of ours: `SocketError` when
 the connection can't be opened (Deepgram explains a refused handshake in a `dg-error` header), and
 `SocketClosed` when an open connection ends, with the close code and reason. Tests give the
-clients a scripted socket instead, so no test touches the network."""
+clients a scripted socket instead, so no test touches the network.
+
+Certificates are checked against the operating system's trust store (`truststore`, as the
+Anthropic SDK's HTTP client does), not OpenSSL's default paths: a Homebrew or python.org Python
+on macOS can have no CA file there at all, and every `wss://` connection then fails with
+CERTIFICATE_VERIFY_FAILED. `tls_context()` is the same check for the REST calls."""
 
 from __future__ import annotations
 
+import ssl
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Protocol
 
+import truststore
 from websockets.asyncio.client import ClientConnection
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import (
@@ -46,11 +53,20 @@ class Socket(Protocol):
 Connect = Callable[[str, Mapping[str, str]], Awaitable[Socket]]
 
 
+def tls_context() -> ssl.SSLContext:
+    """TLS with certificates checked against the system's trust store."""
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
 async def connect(url: str, headers: Mapping[str, str], *, open_timeout: float = 5.0) -> Socket:
     """Open a WebSocket with these request headers (Deepgram's `Authorization: Token ...`)."""
     try:
         connection = await ws_connect(
-            url, additional_headers=dict(headers), open_timeout=open_timeout, max_size=None
+            url,
+            additional_headers=dict(headers),
+            open_timeout=open_timeout,
+            max_size=None,
+            ssl=tls_context() if url.startswith("wss://") else None,
         )
     except InvalidStatus as exc:
         response = exc.response
