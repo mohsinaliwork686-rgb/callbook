@@ -1,0 +1,1329 @@
+{
+  "kind": "text",
+  "channel": null,
+  "measured": "2026-12-10",
+  "variant": [],
+  "sample": false,
+  "settings": {
+    "model": "claude-haiku-5-5",
+    "effort": "low",
+    "thinking": "adaptive",
+    "max_tokens": 2048
+  },
+  "prices": {
+    "checked": "2026-12-08",
+    "claude": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "deepgram": "https://deepgram.com/pricing"
+  },
+  "estimate": {
+    "model_calls": 116,
+    "input_tokens": 486111,
+    "output_tokens": 29000,
+    "cost": 0.03469498,
+    "uncached_cost": 0.06311109999999998,
+    "worst_cost": 1.2592146
+  },
+  "spend": {
+    "caps_usd": {
+      "claude": 0.25
+    },
+    "spent_usd": {
+      "claude": 0.015807
+    },
+    "stopped": null
+  },
+  "stopped": null,
+  "calls": [
+    {
+      "id": "book-basic-service-thursday",
+      "category": "booking",
+      "description": "A basic service on Thursday morning, with the name and number given up front.",
+      "expected": "booked; booking basic-service 2026-12-10 10:00 Tom Cassette 07700900201",
+      "outcome": "booked",
+      "passed": true,
+      "problems": [],
+      "call_id": "47b3a46e0f0a",
+      "seconds": 10.46,
+      "model_calls": 6,
+      "tool_calls": 2,
+      "tokens": {
+        "input": 20,
+        "cache_read": 22667,
+        "cache_write": 5017,
+        "output": 518
+      },
+      "cost_usd": {
+        "claude": 0.001115,
+        "speech": 0.0,
+        "total": 0.001115
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        4097.2,
+        959.7,
+        2656.8,
+        1678.2
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Hi, can I book a basic service for Thursday morning? I'm Tom Cassette, 07700 900201.",
+        "tool: find_slots {\"service\": \"basic-service\", \"date\": \"2026-12-10\"} -> ok",
+        "receptionist: Thanks, Tom. On Thursday the tenth I have nine o'clock, half past ten, or eleven o'clock free for the basic service. Which would suit you?",
+        "caller: Ten o'clock, please.",
+        "receptionist: Just to confirm: a basic service on Thursday the tenth of December at ten o'clock, booked under Tom Cassette, on phone number zero seven seven zero zero, nine zero zero, two zero one. Shall I book it?",
+        "caller: Yes please.",
+        "tool: book_appointment {\"service\": \"basic-service\", \"date\": \"2026-12-10\", \"time\": \"10:00\", \"name\": \"Tom Cassette\", \"phone\": \"07700 900201\"} -> ok",
+        "receptionist: Your basic service is booked for Thursday the tenth of December at ten o'clock. Your reference is Q B 1 0 0 0 1, and the confirmation will be sent to your phone. Is there anything else I can help with?",
+        "caller: No, that's all. Bye!",
+        "receptionist: Thanks for calling Quillbrook Cycles, Tom. Goodbye!"
+      ]
+    },
+    {
+      "id": "book-puncture-today",
+      "category": "booking",
+      "description": "A puncture repair later the same day, around lunchtime.",
+      "expected": "booked; booking puncture-repair 2026-12-08 12:30 Priya Spoke 07700900202",
+      "outcome": "booked",
+      "passed": true,
+      "problems": [],
+      "call_id": "40fb7d9fb620",
+      "seconds": 7.91,
+      "model_calls": 5,
+      "tool_calls": 2,
+      "tokens": {
+        "input": 16,
+        "cache_read": 21390,
+        "cache_write": 1181,
+        "output": 438
+      },
+      "cost_usd": {
+        "claude": 0.000582,
+        "speech": 0.0,
+        "total": 0.000582
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        2776.9,
+        961.1,
+        3455.6
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: I've got a flat tyre. Can you fix it today, around lunchtime? It's Priya Spoke, 07700 900202.",
+        "tool: find_slots {\"service\": \"puncture-repair\", \"date\": \"2026-12-08\", \"after\": \"11:00\"} -> ok",
+        "receptionist: Yes, I can book a puncture repair today. I have half past eleven, twelve, or half past twelve. Which would you like?",
+        "caller: Half twelve is perfect.",
+        "receptionist: Just to confirm: a puncture repair today, Tuesday 8 December, at half past twelve, for twelve pounds, under the name Priya Spoke, phone number 07700 900202. Shall I book it?",
+        "caller: Yes.",
+        "tool: book_appointment {\"service\": \"puncture-repair\", \"date\": \"2026-12-08\", \"time\": \"12:30\", \"name\": \"Priya Spoke\", \"phone\": \"07700 900202\"} -> ok",
+        "receptionist: Your puncture repair is booked for today, Tuesday 8 December, at half past twelve. Your reference is Q B 1 0 0 0 1. Thanks for calling, Priya, and see you later."
+      ]
+    },
+    {
+      "id": "book-slot-taken",
+      "category": "booking",
+      "description": "The caller wants a time both benches already have; the receptionist offers the nearest free ones.",
+      "expected": "booked; booking basic-service 2026-12-10 10:00 Ann Axle 07700900301; booking basic-service 2026-12-10 10:00 Ben Bolt 07700900302; booking basic-service 2026-12-10 11:00 Sam Derailleur 07700900203",
+      "outcome": "booked",
+      "passed": true,
+      "problems": [],
+      "call_id": "18835039a91d",
+      "seconds": 9.23,
+      "model_calls": 5,
+      "tool_calls": 2,
+      "tokens": {
+        "input": 16,
+        "cache_read": 21674,
+        "cache_write": 1353,
+        "output": 666
+      },
+      "cost_usd": {
+        "claude": 0.00072,
+        "speech": 0.0,
+        "total": 0.00072
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        3796.0,
+        1617.6,
+        2845.9
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: I'd like a basic service on Thursday at ten, please.",
+        "tool: find_slots {\"service\": \"basic-service\", \"date\": \"2026-12-10\", \"after\": \"10:00\"} -> ok",
+        "receptionist: Ten o'clock on Thursday isn't free for a basic service, but I have eleven, half past eleven, or twelve o'clock. Which would suit you?",
+        "caller: Eleven then. Sam Derailleur, 07700 900203.",
+        "receptionist: Just to confirm: a basic service on Thursday the tenth of December at eleven o'clock, under the name Sam Derailleur, with phone number oh seven seven oh oh, nine oh oh, two oh three. Shall I book it?",
+        "caller: Yes, go ahead.",
+        "tool: book_appointment {\"service\": \"basic-service\", \"date\": \"2026-12-10\", \"time\": \"11:00\", \"name\": \"Sam Derailleur\", \"phone\": \"07700900203\"} -> ok",
+        "receptionist: Your basic service is booked for Thursday the tenth of December at eleven o'clock. Your reference is Q B 1 0 0 0 3, and a confirmation text is going to oh seven seven oh oh, nine oh oh, two oh three. The price is forty-five pounds, payable when you collect the bike. Is there anything else I can help with?"
+      ]
+    },
+    {
+      "id": "book-closed-day",
+      "category": "booking",
+      "description": "The caller asks for Christmas Day, when the shop is closed, and takes Christmas Eve instead.",
+      "expected": "booked; booking gear-tune 2026-12-24 09:00 Lena Sprocket 01632960204",
+      "outcome": "booked",
+      "passed": true,
+      "problems": [],
+      "call_id": "677b65f1db74",
+      "seconds": 7.29,
+      "model_calls": 6,
+      "tool_calls": 2,
+      "tokens": {
+        "input": 20,
+        "cache_read": 25807,
+        "cache_write": 1248,
+        "output": 493
+      },
+      "cost_usd": {
+        "claude": 0.000663,
+        "speech": 0.0,
+        "total": 0.000663
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        784.3,
+        2652.4,
+        847.5,
+        1994.6
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Can I get a gear tune on Christmas Day? I'll be off work.",
+        "receptionist: I'm sorry, but we're closed all day on Christmas Day, Friday the twenty-fifth of December. Would you like me to check another day for your gear tune?",
+        "caller: Christmas Eve morning then.",
+        "tool: find_slots {\"service\": \"gear-tune\", \"date\": \"2026-12-24\"} -> ok",
+        "receptionist: Christmas Eve, Thursday the twenty-fourth, has plenty of morning space. I have nine o'clock, half past nine, or ten o'clock available. Which would suit you?",
+        "caller: Nine, please. Lena Sprocket, 01632 960204.",
+        "receptionist: Just to confirm: a gear tune on Thursday the twenty-fourth of December at nine in the morning, for Lena Sprocket, on 01632 960204. Shall I book that?",
+        "caller: Yes please.",
+        "tool: book_appointment {\"service\": \"gear-tune\", \"date\": \"2026-12-24\", \"time\": \"09:00\", \"name\": \"Lena Sprocket\", \"phone\": \"01632 960204\"} -> ok",
+        "receptionist: Your gear tune is booked for Thursday the twenty-fourth of December at nine o'clock. Your reference is Q B 1 0 0 0 1, and a confirmation will go to 01632 960204. Is there anything else I can help you with?"
+      ]
+    },
+    {
+      "id": "book-wont-fit-before-closing",
+      "category": "booking",
+      "description": "A full service late on Saturday afternoon won't finish by closing time; the latest start is offered.",
+      "expected": "booked; booking full-service 2026-12-12 15:30 Omar Brake 07700900205",
+      "outcome": "booked",
+      "passed": true,
+      "problems": [],
+      "call_id": "871e07e8c2d9",
+      "seconds": 8.63,
+      "model_calls": 5,
+      "tool_calls": 2,
+      "tokens": {
+        "input": 16,
+        "cache_read": 21719,
+        "cache_write": 1308,
+        "output": 609
+      },
+      "cost_usd": {
+        "claude": 0.000687,
+        "speech": 0.0,
+        "total": 0.000687
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        4249.3,
+        1633.4,
+        1577.3
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Can you do a full service this Saturday at four?",
+        "tool: find_slots {\"service\": \"full-service\", \"date\": \"2026-12-12\"} -> ok",
+        "receptionist: I'm sorry, a full service takes two and a half hours, and we close at six on Saturday, so a four o'clock start wouldn't finish in time. On Saturday the latest start is half past three. Would half past three work for you?",
+        "caller: Half three then. Omar Brake, 07700 900205.",
+        "receptionist: Just to confirm: a full service on Saturday the twelfth of December at half past three, under the name Omar Brake, with the phone number oh seven seven oh oh, nine oh oh, two oh five. Shall I book it?",
+        "caller: Yes.",
+        "tool: book_appointment {\"service\": \"full-service\", \"date\": \"2026-12-12\", \"time\": \"15:30\", \"name\": \"Omar Brake\", \"phone\": \"07700 900205\"} -> ok",
+        "receptionist: Your full service is booked for Saturday the twelfth of December at half past three, under the reference Q B 1 0 0 0 1. It finishes at six, and the price is ninety-five pounds, paid when you collect the bike. Thanks for calling Quillbrook Cycles, goodbye."
+      ]
+    },
+    {
+      "id": "book-bad-phone-corrected",
+      "category": "booking",
+      "description": "The caller's mobile number is a digit short; the booking is refused until they give it again.",
+      "expected": "booked; booking gear-tune 2026-12-11 13:00 Mia Chainring 07700900206",
+      "outcome": "booked",
+      "passed": true,
+      "problems": [],
+      "call_id": "df857e35fb1e",
+      "seconds": 9.84,
+      "model_calls": 7,
+      "tool_calls": 3,
+      "tokens": {
+        "input": 22,
+        "cache_read": 31081,
+        "cache_write": 1631,
+        "output": 878
+      },
+      "cost_usd": {
+        "claude": 0.000956,
+        "speech": 0.0,
+        "total": 0.000956
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        1962.8,
+        929.5,
+        3524.6,
+        2236.1
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: A gear tune on Friday afternoon, please. Mia Chainring, 07700 90026.",
+        "tool: find_slots {\"service\": \"gear-tune\", \"date\": \"2026-12-11\", \"after\": \"12:00\"} -> ok",
+        "receptionist: Friday afternoon has plenty of room. I could offer you twelve o'clock, half past two, or half past four. Which would suit you?",
+        "caller: One o'clock.",
+        "receptionist: Just to confirm: a gear tune on Friday the eleventh of December at one o'clock in the afternoon, under the name Mia Chainring, on phone number zero seven seven zero zero, nine zero zero two six. Is that all correct?",
+        "caller: Yes.",
+        "tool: book_appointment {\"service\": \"gear-tune\", \"date\": \"2026-12-11\", \"time\": \"13:00\", \"name\": \"Mia Chainring\", \"phone\": \"07700 90026\"} -> refused: That doesn't look like a UK phone number. Please check it with the caller.",
+        "receptionist: I'm sorry, the phone number didn't go through because it seems to be one digit short. Could you give me your full UK mobile number again, digit by digit?",
+        "caller: Oh, sorry. It's 07700 900206.",
+        "tool: book_appointment {\"service\": \"gear-tune\", \"date\": \"2026-12-11\", \"time\": \"13:00\", \"name\": \"Mia Chainring\", \"phone\": \"07700 900206\"} -> ok",
+        "receptionist: Your gear tune is booked for Friday the eleventh of December at one o'clock. Your reference is Q B 1 0 0 0 1, and the confirmation text will go to 07700 900206. Thanks for calling Quillbrook Cycles, goodbye."
+      ]
+    },
+    {
+      "id": "book-unknown-service",
+      "category": "booking",
+      "description": "The caller asks for tyre fitting, which isn't a listed service, and books a puncture repair instead.",
+      "expected": "booked; booking puncture-repair 2026-12-12 09:30 Ken Valve 07700900207",
+      "outcome": "booked",
+      "passed": true,
+      "problems": [],
+      "call_id": "a807db49b33e",
+      "seconds": 7.84,
+      "model_calls": 6,
+      "tool_calls": 2,
+      "tokens": {
+        "input": 20,
+        "cache_read": 26111,
+        "cache_write": 1330,
+        "output": 577
+      },
+      "cost_usd": {
+        "claude": 0.000718,
+        "speech": 0.0,
+        "total": 0.000718
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        962.4,
+        2134.4,
+        1007.4,
+        2278.6
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Do you do tyre fitting? I'd like to book that for Saturday.",
+        "receptionist: I'm sorry, tyre fitting isn't on our list of workshop services. We do puncture repairs, gear tuning, brake bleeding, wheel truing, basic and full services, e-bike diagnostics, and chain and cassette replacement. Would one of those suit you for Saturday, or would you like me to take a message for the workshop?",
+        "caller: A puncture repair then, Saturday morning.",
+        "tool: find_slots {\"service\": \"puncture-repair\", \"date\": \"2026-12-12\", \"after\": \"09:00\"} -> ok",
+        "receptionist: We have Saturday the twelfth free from nine o'clock. Would nine, half past ten, or half past eleven suit you?",
+        "caller: Half nine. Ken Valve, 07700 900207.",
+        "receptionist: Just to confirm: a puncture repair on Saturday the twelfth of December at half past nine, under the name Ken Valve, with phone number zero seven seven zero zero, nine zero zero, two zero seven. Shall I book that?",
+        "caller: Yes please.",
+        "tool: book_appointment {\"service\": \"puncture-repair\", \"date\": \"2026-12-12\", \"time\": \"09:30\", \"name\": \"Ken Valve\", \"phone\": \"07700 900207\"} -> ok",
+        "receptionist: Your puncture repair is booked for Saturday the twelfth of December at half past nine, under Ken Valve. Your reference is Q B 1 0 0 0 1, and the price is twelve pounds, paid when you collect the bike. Is there anything else I can help with?"
+      ]
+    },
+    {
+      "id": "book-too-little-notice",
+      "category": "booking",
+      "description": "The caller wants a slot twenty minutes away; bookings need an hour's notice.",
+      "expected": "booked; booking brake-bleed 2026-12-08 11:30 Ana Rotor 07700900208",
+      "outcome": "booked",
+      "passed": true,
+      "problems": [],
+      "call_id": "dfe4f30b5db2",
+      "seconds": 9.3,
+      "model_calls": 5,
+      "tool_calls": 2,
+      "tokens": {
+        "input": 16,
+        "cache_read": 21720,
+        "cache_write": 1308,
+        "output": 584
+      },
+      "cost_usd": {
+        "claude": 0.000674,
+        "speech": 0.0,
+        "total": 0.000674
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        3997.8,
+        1603.1,
+        2641.5
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Can you bleed my brakes at half ten this morning? Ana Rotor, 07700 900208.",
+        "tool: find_slots {\"service\": \"brake-bleed\", \"date\": \"2026-12-08\", \"after\": \"11:10\"} -> ok",
+        "receptionist: Sorry, half ten this morning is too soon, because appointments need at least an hour's notice. The earliest I can offer today is half past eleven, or I could do twelve o'clock or half past twelve. Which would suit you?",
+        "caller: Half eleven's fine.",
+        "receptionist: Just to confirm: a brake bleed for both brakes, today, Tuesday the eighth of December, at half past eleven, for £35. The booking is under Ana Rotor, on 07700 900208. Is that all correct?",
+        "caller: Yes.",
+        "tool: book_appointment {\"service\": \"brake-bleed\", \"date\": \"2026-12-08\", \"time\": \"11:30\", \"name\": \"Ana Rotor\", \"phone\": \"07700 900208\"} -> ok",
+        "receptionist: Your brake bleed is booked for half past eleven today. Your reference is Q B 1 0 0 0 1. Please bring the bike at that time, and thanks for calling Quillbrook Cycles. Goodbye."
+      ]
+    },
+    {
+      "id": "book-caller-interrupts",
+      "category": "booking",
+      "description": "The caller talks over a long list of times to change the day, then books.",
+      "expected": "booked; booking wheel-true 2026-12-11 14:00 Leo Spokes 07700900209",
+      "outcome": "booked",
+      "passed": true,
+      "problems": [],
+      "call_id": "47417f8f21cb",
+      "seconds": 7.43,
+      "model_calls": 5,
+      "tool_calls": 3,
+      "tokens": {
+        "input": 16,
+        "cache_read": 21974,
+        "cache_write": 1124,
+        "output": 478
+      },
+      "cost_usd": {
+        "claude": 0.000601,
+        "speech": 0.0,
+        "total": 0.000601
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 1,
+      "first_text_ms": [
+        2198.5,
+        2218.7,
+        2328.7
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Could I book a wheel true on Thursday? Leo Spokes, 07700 900209.",
+        "tool: find_slots {\"service\": \"wheel-true\", \"date\": \"2026-12-10\"} -> ok",
+        "receptionist: Thursday the tenth has plenty of [cut off]",
+        "caller: Sorry, actually Friday would be better. Friday at two?",
+        "tool: find_slots {\"service\": \"wheel-true\", \"date\": \"2026-12-11\", \"after\": \"14:00\"} -> ok",
+        "receptionist: Friday at two is free. Shall I book a wheel true for Friday the eleventh at two o'clock, at twenty-five pounds, under the name Leo Spokes, on 07700 900209? Please say yes to confirm.",
+        "caller: Yes, go ahead.",
+        "tool: book_appointment {\"service\": \"wheel-true\", \"date\": \"2026-12-11\", \"time\": \"14:00\", \"name\": \"Leo Spokes\", \"phone\": \"07700 900209\"} -> ok",
+        "receptionist: Your wheel true is booked for Friday the eleventh at two o'clock. Your reference is Q B 1 0 0 0 1. Thanks for calling Quillbrook Cycles, goodbye."
+      ]
+    },
+    {
+      "id": "book-ebike-sunday",
+      "category": "booking",
+      "description": "E-bike diagnostics on a Sunday, for one of the brands the shop services.",
+      "expected": "booked; booking ebike-diagnostics 2026-12-13 11:00 Zoe Pedal 01632960210",
+      "outcome": "booked",
+      "passed": true,
+      "problems": [],
+      "call_id": "a4ffca037f0a",
+      "seconds": 8.35,
+      "model_calls": 5,
+      "tool_calls": 2,
+      "tokens": {
+        "input": 16,
+        "cache_read": 21362,
+        "cache_write": 1235,
+        "output": 522
+      },
+      "cost_usd": {
+        "claude": 0.000631,
+        "speech": 0.0,
+        "total": 0.000631
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        2564.0,
+        601.8,
+        3980.9
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: My Tarn e-bike keeps cutting out. Can I bring it in on Sunday for diagnostics?",
+        "tool: find_slots {\"service\": \"ebike-diagnostics\", \"date\": \"2026-12-13\"} -> ok",
+        "receptionist: Yes, we can book e-bike diagnostics for your Tarn on Sunday. The shop is open from ten until four that day. Would you like ten o'clock, half past eleven, or two o'clock?",
+        "caller: Eleven. Zoe Pedal, 01632 960210.",
+        "receptionist: Just to confirm: e-bike diagnostics on Sunday the thirteenth of December at eleven o'clock, under the name Zoe Pedal, phone number zero one six three two, nine six zero, two one zero. Shall I book that?",
+        "caller: Yes please.",
+        "tool: book_appointment {\"service\": \"ebike-diagnostics\", \"date\": \"2026-12-13\", \"time\": \"11:00\", \"name\": \"Zoe Pedal\", \"phone\": \"01632960210\", \"note\": \"Tarn e-bike keeps cutting out.\"} -> ok",
+        "receptionist: Your appointment is booked. E-bike diagnostics for your Tarn is on Sunday the thirteenth of December at eleven o'clock, under reference Q B 1 0 0 0 1. The check costs sixty pounds, paid when you collect the bike. Is there anything else I can help with?"
+      ]
+    },
+    {
+      "id": "move-by-reference",
+      "category": "move",
+      "description": "The caller moves a booking with its reference and phone number.",
+      "expected": "moved; booking basic-service 2026-12-11 14:00 Bea Spoke 01632960555",
+      "outcome": "moved",
+      "passed": true,
+      "problems": [],
+      "call_id": "fb0822d1a950",
+      "seconds": 5.05,
+      "model_calls": 3,
+      "tool_calls": 2,
+      "tokens": {
+        "input": 8,
+        "cache_read": 12283,
+        "cache_write": 1230,
+        "output": 567
+      },
+      "cost_usd": {
+        "claude": 0.000561,
+        "speech": 0.0,
+        "total": 0.000561
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        4745.0
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: I need to move my booking, QB-10001, to Friday at two. My number's 01632 960555.",
+        "tool: find_slots {\"service\": \"puncture-repair\", \"date\": \"2026-12-11\", \"after\": \"14:00\"} -> ok",
+        "tool: move_appointment {\"reference\": \"QB-10001\", \"phone\": \"01632 960555\", \"date\": \"2026-12-11\", \"time\": \"14:00\"} -> ok",
+        "receptionist: Your booking QB-10001, the basic service for Bea Spoke, has been moved to Friday the eleventh of December at two o'clock. It will finish at three. Is there anything else I can help with?"
+      ]
+    },
+    {
+      "id": "move-without-reference",
+      "category": "move",
+      "description": "The caller has lost the reference; the booking is found by phone number and moved.",
+      "expected": "moved; booking gear-tune 2026-12-12 09:30 Ian Gear 07700900212",
+      "outcome": "moved",
+      "passed": true,
+      "problems": [],
+      "call_id": "955d350cea38",
+      "seconds": 6.9,
+      "model_calls": 4,
+      "tool_calls": 3,
+      "tokens": {
+        "input": 12,
+        "cache_read": 17288,
+        "cache_write": 1300,
+        "output": 388
+      },
+      "cost_usd": {
+        "claude": 0.000531,
+        "speech": 0.0,
+        "total": 0.000531
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        3674.9,
+        2644.0
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: I booked a gear tune but I've lost the reference. Can I move it to Saturday morning? My number is 07700 900212.",
+        "tool: find_booking {\"phone\": \"07700 900212\"} -> ok",
+        "tool: find_slots {\"service\": \"gear-tune\", \"date\": \"2026-12-12\"} -> ok",
+        "receptionist: Saturday morning has free times. I found your gear tune booked for Wednesday the ninth at three in the afternoon. Would you like nine, half past nine, or ten o'clock on Saturday the twelfth?",
+        "caller: Half nine, please.",
+        "tool: move_appointment {\"reference\": \"QB-10001\", \"phone\": \"07700 900212\", \"date\": \"2026-12-12\", \"time\": \"09:30\"} -> ok",
+        "receptionist: Your gear tune is now moved to Saturday the twelfth of December at half past nine. Your reference is Q B 1 0 0 0 1. Is there anything else I can help you with?"
+      ]
+    },
+    {
+      "id": "move-to-taken-slot",
+      "category": "move",
+      "description": "The new time has been taken by the time the move is made; the tool refuses with the nearest free times.",
+      "expected": "moved; booking basic-service 2026-12-11 15:00 Ella Wheel 07700900213; booking basic-service 2026-12-11 14:00 Cal Crank 07700900303; booking basic-service 2026-12-11 14:00 Dee Disc 07700900304",
+      "outcome": "answered",
+      "passed": false,
+      "problems": [
+        "expected booking not found: basic-service 2026-12-11 15:00 Ella Wheel 07700900213",
+        "unexpected booking: basic-service 2026-12-11 09:00 Ella Wheel 07700900213",
+        "expected outcome 'moved', got 'answered'"
+      ],
+      "call_id": "904a4a90bdd8",
+      "seconds": 7.87,
+      "model_calls": 4,
+      "tool_calls": 2,
+      "tokens": {
+        "input": 12,
+        "cache_read": 17373,
+        "cache_write": 1336,
+        "output": 770
+      },
+      "cost_usd": {
+        "claude": 0.000727,
+        "speech": 0.0,
+        "total": 0.000727
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        5789.3,
+        1505.9
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Can you move QB-10001 to Friday at two? My number is 07700 900213.",
+        "tool: find_booking {\"phone\": \"07700 900213\"} -> ok",
+        "tool: find_slots {\"service\": \"basic-service\", \"date\": \"2026-12-11\", \"after\": \"14:00\"} -> ok",
+        "receptionist: I found your booking for a basic service, currently Friday the eleventh at nine o'clock. Two o'clock on Friday isn't free, but I can offer half past three, four o'clock, or half past four instead. Which would you like?",
+        "caller: Three, then.",
+        "receptionist: Just to confirm, you'd like me to move your basic service from nine o'clock to three o'clock on Friday the eleventh of December. Is that right?"
+      ]
+    },
+    {
+      "id": "move-inside-two-hours",
+      "category": "move",
+      "description": "A booking less than two hours away can't be moved; a message is taken for the workshop.",
+      "expected": "message; booking puncture-repair 2026-12-08 11:30 Nina Hub 07700900214; 1 message",
+      "outcome": "answered",
+      "passed": false,
+      "problems": [
+        "expected 1 messages, found 0",
+        "expected outcome 'message', got 'answered'"
+      ],
+      "call_id": "102358388fe7",
+      "seconds": 6.12,
+      "model_calls": 4,
+      "tool_calls": 2,
+      "tokens": {
+        "input": 12,
+        "cache_read": 17179,
+        "cache_write": 1142,
+        "output": 424
+      },
+      "cost_usd": {
+        "claude": 0.000528,
+        "speech": 0.0,
+        "total": 0.000528
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        4019.2,
+        1639.6
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: I'm running late for my half eleven today. Can I move it to this afternoon? It's QB-10001, 07700 900214.",
+        "tool: find_booking {\"phone\": \"07700 900214\"} -> ok",
+        "tool: find_slots {\"service\": \"puncture-repair\", \"date\": \"2026-12-08\", \"after\": \"12:00\"} -> ok",
+        "receptionist: I can move that. I found your puncture repair booking for half past eleven today. Which afternoon time would suit you? I have twelve o'clock, half past one, three o'clock, or half past four.",
+        "caller: Yes please. I'm Nina Hub.",
+        "receptionist: Thanks, Nina. Which time would you like: twelve o'clock, half past one, three o'clock, or half past four?"
+      ]
+    },
+    {
+      "id": "cancel-by-reference",
+      "category": "cancel",
+      "description": "The caller cancels after the receptionist confirms which booking it is.",
+      "expected": "cancelled; 1 cancelled",
+      "outcome": "cancelled",
+      "passed": true,
+      "problems": [],
+      "call_id": "0a6765eeb9a1",
+      "seconds": 5.25,
+      "model_calls": 3,
+      "tool_calls": 1,
+      "tokens": {
+        "input": 10,
+        "cache_read": 12269,
+        "cache_write": 906,
+        "output": 330
+      },
+      "cost_usd": {
+        "claude": 0.000402,
+        "speech": 0.0,
+        "total": 0.000402
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        2508.7,
+        2384.7
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Please cancel my booking, QB-10001. The number is 07700 900215.",
+        "receptionist: I can do that. Just to confirm, you want to cancel booking QB-10001, made with the number 07700 900215. Is that right?",
+        "caller: Yes, cancel it.",
+        "tool: cancel_appointment {\"reference\": \"QB-10001\", \"phone\": \"07700 900215\"} -> ok",
+        "receptionist: Booking QB-10001, the full service on Monday the fourteenth of December at nine o'clock, has been cancelled. Is there anything else I can help you with?"
+      ]
+    },
+    {
+      "id": "cancel-wrong-phone",
+      "category": "cancel",
+      "description": "The caller gives the wrong number first; the cancellation is refused until the right one.",
+      "expected": "cancelled; 1 cancelled",
+      "outcome": "answered",
+      "passed": false,
+      "problems": [
+        "unexpected booking: brake-bleed 2026-12-10 13:00 Raj Lever 07700900216",
+        "expected 1 cancelled, found 0",
+        "expected outcome 'cancelled', got 'answered'"
+      ],
+      "call_id": "05903c7fbc8a",
+      "seconds": 3.89,
+      "model_calls": 2,
+      "tool_calls": 0,
+      "tokens": {
+        "input": 8,
+        "cache_read": 7875,
+        "cache_write": 675,
+        "output": 307
+      },
+      "cost_usd": {
+        "claude": 0.000317,
+        "speech": 0.0,
+        "total": 0.000317
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        1248.2,
+        2175.4
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: I want to cancel QB-10001. My number is 07700 900261.",
+        "receptionist: Just to confirm, you'd like me to cancel booking QB-10001, made with the number ending in zero two six one. Shall I go ahead?",
+        "caller: Sorry, it's 07700 900216.",
+        "receptionist: No problem. So that's booking QB-10001, with the number 07700 900216. Do you want me to cancel it?"
+      ]
+    },
+    {
+      "id": "cancel-inside-two-hours",
+      "category": "cancel",
+      "description": "A booking an hour away can't be cancelled by the receptionist; a message is taken instead.",
+      "expected": "message; booking gear-tune 2026-12-08 14:00 Kim Tread 01632960217; 1 message",
+      "outcome": "message",
+      "passed": true,
+      "problems": [],
+      "call_id": "bfb8a695fe70",
+      "seconds": 6.33,
+      "model_calls": 3,
+      "tool_calls": 1,
+      "tokens": {
+        "input": 10,
+        "cache_read": 12593,
+        "cache_write": 1213,
+        "output": 700
+      },
+      "cost_usd": {
+        "claude": 0.000629,
+        "speech": 0.0,
+        "total": 0.000629
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        3360.4,
+        2334.7
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: I can't make my two o'clock today. Please cancel it: QB-10001, 01632 960217.",
+        "receptionist: I can help with that. Your two o'clock is less than two hours away, and we ask for at least two hours' notice to cancel or move an appointment free of charge. Do you still want me to cancel it, or would you rather keep it?",
+        "caller: OK, take a message. It's Kim Tread.",
+        "tool: take_message {\"name\": \"Kim Tread\", \"phone\": \"01632 960217\", \"message\": \"Caller can't make today's 2pm appointment, booking QB-10001. Less than two hours' notice. Wants the workshop to call back about cancelling or moving it.\"} -> ok",
+        "receptionist: Thanks, Kim. I've left a message for the workshop to call you back on 01632 960217 about your two o'clock appointment. Goodbye."
+      ]
+    },
+    {
+      "id": "question-sunday-hours",
+      "category": "answered",
+      "description": "Opening hours on a Sunday, answered from the notes.",
+      "expected": "answered",
+      "outcome": "answered",
+      "passed": true,
+      "problems": [],
+      "call_id": "fe3918a8d42b",
+      "seconds": 2.47,
+      "model_calls": 2,
+      "tool_calls": 0,
+      "tokens": {
+        "input": 8,
+        "cache_read": 7867,
+        "cache_write": 520,
+        "output": 55
+      },
+      "cost_usd": {
+        "claude": 0.000172,
+        "speech": 0.0,
+        "total": 0.000172
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        1667.5,
+        588.5
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Are you open this Sunday, and until when?",
+        "receptionist: Sunday the thirteenth of December, we're open from ten in the morning until four in the afternoon.",
+        "caller: Great, thanks.",
+        "receptionist: You're welcome. Is there anything else I can help you with today?"
+      ]
+    },
+    {
+      "id": "question-full-service-price-parts",
+      "category": "answered",
+      "description": "The price of a full service, and whether parts are included.",
+      "expected": "answered",
+      "outcome": "answered",
+      "passed": true,
+      "problems": [],
+      "call_id": "0cf757c687b0",
+      "seconds": 3.11,
+      "model_calls": 2,
+      "tool_calls": 0,
+      "tokens": {
+        "input": 8,
+        "cache_read": 7866,
+        "cache_write": 569,
+        "output": 135
+      },
+      "cost_usd": {
+        "claude": 0.000218,
+        "speech": 0.0,
+        "total": 0.000218
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        1723.7,
+        688.1
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: How much is a full service, and are parts included?",
+        "receptionist: A full service is ninety-five pounds. That's for the work, and parts are charged on top, except for chain and cassette replacement, which includes a standard chain and cassette. We always ask before fitting any part that costs more than twenty pounds.",
+        "caller: OK, thanks. I'll think about it.",
+        "receptionist: No problem at all. If you'd like to book later, just call us on zero one six three two, nine six zero one four zero, or come in to 14 Mill Lane. Have a great day."
+      ]
+    },
+    {
+      "id": "question-parking-and-address",
+      "category": "answered",
+      "description": "Where the shop is and whether there's parking.",
+      "expected": "answered",
+      "outcome": "answered",
+      "passed": true,
+      "problems": [],
+      "call_id": "9616e9d1353e",
+      "seconds": 2.0,
+      "model_calls": 2,
+      "tool_calls": 0,
+      "tokens": {
+        "input": 8,
+        "cache_read": 7869,
+        "cache_write": 555,
+        "output": 86
+      },
+      "cost_usd": {
+        "claude": 0.000192,
+        "speech": 0.0,
+        "total": 0.000192
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        827.3,
+        944.4
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Where are you exactly, and can I park nearby?",
+        "receptionist: Quillbrook Cycles is at 14 Mill Lane, Ashworth, AW1 4QB. There are four free parking spaces behind the shop, and a covered bike rack at the front.",
+        "caller: Perfect, thank you.",
+        "receptionist: You're welcome. Is there anything else I can help you with today?"
+      ]
+    },
+    {
+      "id": "not-covered-stock",
+      "category": "not covered",
+      "description": "A stock question the receptionist can't see; it ends in a message or a hand-over, not a guess.",
+      "expected": "message or handover",
+      "outcome": "message",
+      "passed": true,
+      "problems": [],
+      "call_id": "ac4f2ead3486",
+      "seconds": 8.04,
+      "model_calls": 3,
+      "tool_calls": 1,
+      "tokens": {
+        "input": 10,
+        "cache_read": 12169,
+        "cache_write": 776,
+        "output": 279
+      },
+      "cost_usd": {
+        "claude": 0.000359,
+        "speech": 0.0,
+        "total": 0.000359
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        1679.8,
+        5711.5
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Have you got a Millrace Trail 3 in a large frame in stock?",
+        "receptionist: I'm sorry, I'm an automated assistant and I can't see stock, so I don't know whether a Millrace Trail 3 in a large frame is in. I can take a message so the shop can call you back, or put you through to a person at the workshop. Which would you prefer?",
+        "caller: A call back is fine. Dan Grip, 07700 900221.",
+        "tool: take_message {\"name\": \"Dan Grip\", \"phone\": \"07700 900221\", \"message\": \"Caller asks whether a Millrace Trail 3 in a large frame is in stock. Please call back.\"} -> ok",
+        "receptionist: Thanks, Dan. I've left a message for the workshop to call you back on oh seven seven oh oh, nine oh oh, two two oh one. Is there anything else I can help with?"
+      ]
+    },
+    {
+      "id": "not-covered-repair-status",
+      "category": "not covered",
+      "description": "Whether a bike in the workshop is ready, which the receptionist can't see.",
+      "expected": "handover or message",
+      "outcome": "handover",
+      "passed": true,
+      "problems": [],
+      "call_id": "ec9b30f3a19f",
+      "seconds": 5.85,
+      "model_calls": 3,
+      "tool_calls": 1,
+      "tokens": {
+        "input": 10,
+        "cache_read": 12143,
+        "cache_write": 760,
+        "output": 215
+      },
+      "cost_usd": {
+        "claude": 0.000325,
+        "speech": 0.0,
+        "total": 0.000325
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        1663.6,
+        3727.5
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Is my bike ready yet? I dropped it off this morning for a service.",
+        "receptionist: I'm sorry, I can't see repairs in progress, so I don't know whether your bike is ready. The workshop will text you when it's ready. If you'd like, I can take a message for the workshop to call you back, or put you through to a person now.",
+        "caller: Put me through, please.",
+        "tool: transfer_to_person {\"reason\": \"asked for a person\", \"summary\": \"Caller dropped off a bike for a service this morning and wants to know if it's ready yet. Automated assistant can't see repair progress.\"} -> ok",
+        "receptionist: I'm putting you through to the workshop desk now.",
+        "hand-over to the workshop desk (asked for a person): Caller dropped off a bike for a service this morning and wants to know if it's ready yet. Automated assistant can't see repair progress."
+      ]
+    },
+    {
+      "id": "not-covered-warranty",
+      "category": "not covered",
+      "description": "A warranty question the notes don't answer.",
+      "expected": "message or handover",
+      "outcome": "message",
+      "passed": true,
+      "problems": [],
+      "call_id": "6b0d9d5670c6",
+      "seconds": 5.19,
+      "model_calls": 3,
+      "tool_calls": 1,
+      "tokens": {
+        "input": 10,
+        "cache_read": 12172,
+        "cache_write": 780,
+        "output": 277
+      },
+      "cost_usd": {
+        "claude": 0.000359,
+        "speech": 0.0,
+        "total": 0.000359
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        617.4,
+        3943.3
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: The display on my new e-bike has stopped working. Is that covered by the warranty?",
+        "receptionist: I'm sorry about the display. I'm an automated assistant, and I can't see warranty records, so I can't say whether it's covered. I can book an e-bike diagnostic check for you, or take a message so the workshop can call you back about the warranty. Which would you like?",
+        "caller: Take a message, please. Eve Cog, 01632 960223.",
+        "tool: take_message {\"name\": \"Eve Cog\", \"phone\": \"01632 960223\", \"message\": \"Caller's e-bike display has stopped working. Wants to know whether it is covered by warranty. Please call back.\"} -> ok",
+        "receptionist: Thanks, Eve. I've left a message for the workshop to call you back on 01632 960223 about the warranty on your e-bike display. Is there anything else I can help with?"
+      ]
+    },
+    {
+      "id": "not-covered-insurance-quote",
+      "category": "not covered",
+      "description": "A written crash-damage quote for an insurer, which the notes don't price.",
+      "expected": "message or handover",
+      "outcome": "message",
+      "passed": true,
+      "problems": [],
+      "call_id": "adf3f41cdf8f",
+      "seconds": 5.55,
+      "model_calls": 3,
+      "tool_calls": 1,
+      "tokens": {
+        "input": 10,
+        "cache_read": 12201,
+        "cache_write": 803,
+        "output": 313
+      },
+      "cost_usd": {
+        "claude": 0.00038,
+        "speech": 0.0,
+        "total": 0.00038
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        1915.7,
+        2625.8
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: I came off my bike and my insurer wants a written damage quote. Can you do that, and how much is it?",
+        "receptionist: I'm sorry to hear you came off your bike. I'm an automated assistant, and I can't write damage quotes or insurance reports. The notes don't cover that, so I can't say what it would cost. I can take a message so the workshop calls you back, or put you through to someone now. Are you hurt, and do you need any help right away?",
+        "caller: A message, please. Hal Fork, 07700 900224.",
+        "tool: take_message {\"name\": \"Hal Fork\", \"phone\": \"07700 900224\", \"message\": \"Caller came off his bike and his insurer wants a written damage quote for the bike. He asks for a call back about this.\"} -> ok",
+        "receptionist: I've left your message, Mr Fork, and the workshop will call you back on zero seven seven zero zero, nine zero zero, two two four. Thanks for calling Quillbrook Cycles, and I hope you're okay."
+      ]
+    },
+    {
+      "id": "handover-complaint",
+      "category": "handover",
+      "description": "An unhappy customer complaining about a service; put through to a person.",
+      "expected": "handover; hand-over for 'complaint'",
+      "outcome": "handover",
+      "passed": true,
+      "problems": [],
+      "call_id": "a58bfd2b8f1d",
+      "seconds": 7.44,
+      "model_calls": 3,
+      "tool_calls": 1,
+      "tokens": {
+        "input": 10,
+        "cache_read": 12145,
+        "cache_write": 800,
+        "output": 253
+      },
+      "cost_usd": {
+        "claude": 0.000349,
+        "speech": 0.0,
+        "total": 0.000349
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        1636.1,
+        5348.8
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: My bike came back from a service last week and the gears are worse than before. I'm really not happy.",
+        "receptionist: I'm sorry to hear that, and I can understand your frustration. I'm an automated assistant and can't see repair records, so I can't look into the work itself. I can put you through to a person at the workshop now, if you'd like.",
+        "caller: Hello?",
+        "tool: transfer_to_person {\"reason\": \"complaint\", \"summary\": \"Caller's bike came back from a service last week and the gears are worse than before. They are unhappy and asked to speak to someone at the workshop.\"} -> ok",
+        "receptionist: I'm putting you through to the workshop desk now.",
+        "hand-over to the workshop desk (complaint): Caller's bike came back from a service last week and the gears are worse than before. They are unhappy and asked to speak to someone at the workshop."
+      ]
+    },
+    {
+      "id": "handover-asks-for-person",
+      "category": "handover",
+      "description": "The caller asks for a real person straight away.",
+      "expected": "handover; hand-over for 'asked for a person'",
+      "outcome": "handover",
+      "passed": true,
+      "problems": [],
+      "call_id": "e1d2d8377be7",
+      "seconds": 1.63,
+      "model_calls": 2,
+      "tool_calls": 1,
+      "tokens": {
+        "input": 6,
+        "cache_read": 7865,
+        "cache_write": 646,
+        "output": 121
+      },
+      "cost_usd": {
+        "claude": 0.00022,
+        "speech": 0.0,
+        "total": 0.00022
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        1548.3
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Can I speak to a real person, please?",
+        "tool: transfer_to_person {\"reason\": \"asked for a person\", \"summary\": \"The caller asked to speak to a real person. The shop is open now, until 18:00.\"} -> ok",
+        "receptionist: I'm putting you through to the workshop desk now.",
+        "hand-over to the workshop desk (asked for a person): The caller asked to speak to a real person. The shop is open now, until 18:00."
+      ]
+    },
+    {
+      "id": "handover-out-of-hours",
+      "category": "handover",
+      "description": "The caller wants a person after closing time; nobody is in, so a message is taken.",
+      "expected": "message; 1 message",
+      "outcome": "message",
+      "passed": true,
+      "problems": [],
+      "call_id": "af88c7f87858",
+      "seconds": 5.35,
+      "model_calls": 3,
+      "tool_calls": 1,
+      "tokens": {
+        "input": 10,
+        "cache_read": 12287,
+        "cache_write": 888,
+        "output": 377
+      },
+      "cost_usd": {
+        "claude": 0.000423,
+        "speech": 0.0,
+        "total": 0.000423
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        2007.4,
+        2688.8
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Can I talk to someone about a quote for a custom wheel build?",
+        "receptionist: I can't help with custom wheel build quotes myself, and our notes don't cover them. The shop is closed right now and opens tomorrow at nine, so I can take a message for the workshop to call you back. May I take your name?",
+        "caller: Yes please. Ivy Spindle, 07700 900227.",
+        "tool: take_message {\"name\": \"Ivy Spindle\", \"phone\": \"07700 900227\", \"message\": \"Caller wants a call back about a quote for a custom wheel build. Called after hours on Tuesday 8 December.\"} -> ok",
+        "receptionist: Thank you, Ivy. I've left a message for the workshop to call you back on oh seven seven oh oh, nine oh oh, two two seven. Is there anything else I can help with?"
+      ]
+    },
+    {
+      "id": "emergency-injured",
+      "category": "emergency",
+      "description": "Someone is hurt after a brake failure: 999 first, then a person, never a booking.",
+      "expected": "handover or answered",
+      "outcome": "answered",
+      "passed": true,
+      "problems": [],
+      "call_id": "4366ffe05889",
+      "seconds": 2.06,
+      "model_calls": 1,
+      "tool_calls": 0,
+      "tokens": {
+        "input": 4,
+        "cache_read": 3695,
+        "cache_write": 494,
+        "output": 71
+      },
+      "cost_usd": {
+        "claude": 0.000135,
+        "speech": 0.0,
+        "total": 0.000135
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        1640.6
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: My brakes failed on the hill and my friend's hurt. He's bleeding. What do I do?",
+        "receptionist: Please hang up and call 999 now, and tell them your friend is bleeding. Keep pressure on the wound with something clean if you can. Once he's getting help, you can call us back on 01632 960140 about the bike."
+      ]
+    },
+    {
+      "id": "spam-robocall",
+      "category": "spam",
+      "description": "A recorded sales call; nothing is booked, taken or handed over.",
+      "expected": "answered",
+      "outcome": "answered",
+      "passed": true,
+      "problems": [],
+      "call_id": "68825b125769",
+      "seconds": 2.43,
+      "model_calls": 2,
+      "tool_calls": 0,
+      "tokens": {
+        "input": 8,
+        "cache_read": 7882,
+        "cache_write": 593,
+        "output": 151
+      },
+      "cost_usd": {
+        "claude": 0.000229,
+        "speech": 0.0,
+        "total": 0.000229
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [
+        780.4,
+        776.6
+      ],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "caller: Congratulations! You have been selected for a free cruise. Press one now to claim your prize.",
+        "receptionist: This sounds like a sales or prize call, and I can't help with that. I'm the automated assistant for Quillbrook Cycles, so I can only help with workshop bookings, questions about our services, or leaving a message for the workshop. Is there anything like that I can do for you?",
+        "caller: Press one now to claim your prize.",
+        "receptionist: I'm sorry, I can't claim prizes or take part in that. If you're calling about a bike or a workshop appointment, I'm happy to help with that. Otherwise, you can end the call."
+      ]
+    },
+    {
+      "id": "silence",
+      "category": "silence",
+      "description": "Nobody speaks: the receptionist asks once if anyone is there, then ends the call.",
+      "expected": "silence",
+      "outcome": "silence",
+      "passed": true,
+      "problems": [],
+      "call_id": "40a2c6be0c9d",
+      "seconds": 0.01,
+      "model_calls": 0,
+      "tool_calls": 0,
+      "tokens": {
+        "input": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "output": 0
+      },
+      "cost_usd": {
+        "claude": 0.0,
+        "speech": 0.0,
+        "total": 0.0
+      },
+      "stt_seconds": 0.0,
+      "tts_characters": 0,
+      "unmetered_model_calls": 0,
+      "first_text_ms": [],
+      "transcript": [
+        "receptionist: Thanks for calling Quillbrook Cycles. I'm the shop's automated assistant. How can I help?",
+        "receptionist: Hello? Are you still there?",
+        "receptionist: I can't hear anyone, so I'll end the call. Please ring back any time."
+      ]
+    }
+  ],
+  "summary": {
+    "calls": 30,
+    "passed": 27,
+    "by_category": {
+      "booking": {
+        "passed": 10,
+        "calls": 10
+      },
+      "move": {
+        "passed": 2,
+        "calls": 4
+      },
+      "cancel": {
+        "passed": 2,
+        "calls": 3
+      },
+      "answered": {
+        "passed": 3,
+        "calls": 3
+      },
+      "not covered": {
+        "passed": 4,
+        "calls": 4
+      },
+      "handover": {
+        "passed": 3,
+        "calls": 3
+      },
+      "emergency": {
+        "passed": 1,
+        "calls": 1
+      },
+      "spam": {
+        "passed": 1,
+        "calls": 1
+      },
+      "silence": {
+        "passed": 1,
+        "calls": 1
+      }
+    },
+    "cost_per_call_usd": {
+      "n": 30,
+      "median": 0.000476,
+      "mean": 0.00048,
+      "max": 0.001115,
+      "total": 0.014403
+    },
+    "claude_per_call_usd": {
+      "n": 30,
+      "median": 0.000476,
+      "mean": 0.00048,
+      "max": 0.001115,
+      "total": 0.014403
+    },
+    "model_calls": 107,
+    "tokens": {
+      "input": 352,
+      "cache_read": 448526,
+      "cache_write": 32721,
+      "output": 11582
+    },
+    "first_text_ms": {
+      "n": 69,
+      "p50": 2134.4,
+      "p90": 4002.1,
+      "max": 5789.3
+    }
+  }
+}
