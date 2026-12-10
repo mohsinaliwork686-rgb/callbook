@@ -495,6 +495,43 @@ services yet; that is Thursday. What changed on the way:
   its errors turned into two of callbook's own. Its real connection is tested against a server on
   127.0.0.1.
 
+*Thursday 10 December, before the runs:* everything the live runs need, built and tested with no
+keys: `callbook voices` (the callers' lines through Aura's REST endpoint, in both formats, into
+eval/audio/), `callbook eval --yes` against Claude and `callbook eval --voice --yes` through the
+live pipeline, both writing results files to eval/results/, `callbook results` for the numbers
+from them, recordings of a few voice calls for the replay tests, and scrubbing. What changed on
+the way:
+
+- **Every paid command prints an estimate and sends nothing without `--yes`,** then stops before
+  any request whose worst case could pass its cap (`--max-claude`, `--max-deepgram`): a model call
+  counted at its whole `max_tokens` until its usage arrives, a sentence at its character price,
+  audio by the frame. `callbook eval` against Claude used to start straight away; now it estimates
+  first.
+- **Callers read numbers a digit at a time.** Aura is given "0 7 7 0 0, 9 0 0, 2 0 1" and
+  "Q B, 1 0 0 0 1" where the scripts say 07700 900201 and QB-10001, as a person reads them out.
+  Two Aura voices take turns from call to call, neither of them the receptionist's.
+- **The voice run is a caller on a simulated line, in real time.** The microphone sends a 20 ms
+  frame every 20 ms, silence between lines, as the page does; the far end plays the reply's audio
+  at real speed and sends the marks back as it reaches them. The caller answers once the reply has
+  finished, cuts in after `interrupt_after_words` words at 2.5 words a second, says nothing on a
+  silent turn, and hangs up after the last answer. Their wait is measured from where the line's
+  speech ends in its audio to the reply's first audio, on one clock.
+- **Certificates come from the system's trust store.** Python's default TLS context on this Mac
+  (Homebrew's Python 3.12 and 3.14) has no CA certificates at all: a TLS handshake with it fails
+  to verify (checked against pypi.org), so the Deepgram WebSockets would have failed on the first
+  live call. sockets.py uses `truststore`, as the Anthropic SDK's HTTP client does on macOS.
+- **Recordings, as planned:** Deepgram's messages in the listener's format, where each caller line
+  started in the audio stream (the audio itself is in eval/audio/), Claude's response bodies read
+  off the HTTP transport, and Aura's messages with each audio frame kept as its size. CI replays
+  each stream, and a call nobody talked over replays as a whole call too. A call recorded from
+  stand-ins goes through the same replays, so the replay is tested before any live run. The
+  hand-written fixtures stay: they test edge cases on purpose (an `UtteranceEnd` with no
+  `speech_final`, a barge-in at a set moment), which a live recording may never show.
+- **Scrubbing:** request, project and message ids, and any UUID, become `[removed before
+  publishing]` in everything a run writes: recordings, results files and the audio manifest.
+- **Modules:** scrub.py, spend.py, voices.py, caller.py, recording.py, results.py, and evals.py,
+  which now holds `callbook eval` (it was in chat.py). `truststore` is a direct dependency.
+
 ## 10. Risks
 
 | Risk | What I'll do |
