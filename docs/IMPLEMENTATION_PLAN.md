@@ -532,6 +532,56 @@ the way:
 - **Modules:** scrub.py, spend.py, voices.py, caller.py, recording.py, results.py, and evals.py,
   which now holds `callbook eval` (it was in chat.py). `truststore` is a direct dependency.
 
+*Thursday 10 December, as built:* the live runs. The callers' 73 lines through Aura into
+eval/audio/, in both formats; the 30 calls in text against Claude with thinking adaptive and with
+it off, each run twice (before and after one fix); the 30 calls by voice in the browser format,
+four of them recorded into tests/fixtures/recorded/, where the replay tests now run on them; and
+the README with the results first. Not done: endpointing (only 300 ms was measured), a voice run in
+the phone format, and the demo video, which comes from a live browser call after this. What the
+runs found:
+
+- **Text: 30 of 30 with thinking adaptive**, after 27 on the first run. Median 2.11 s from the
+  caller's line to the first text (90th percentile 3.79 s), $0.0156 for all 30 calls. The first
+  run's one real failure offered new times for a booking inside the 2-hour change window: the notes
+  only say a change is free with 2 hours' notice, and the rule that it can't be made inside that
+  lived in the move tool, which the model reaches after offering times. `find_booking` now marks
+  each booking `can_change_by_phone`, with why and what to offer instead. The other two failures
+  were scripts with no "yes" after the read-back the prompt asks for; the four move and cancel
+  scripts that can end that way got a confirming last line.
+- **Thinking stays adaptive** (5f's open question). Off, it was 27 of 30 at 1.63 s median, and it
+  booked under 07700900026 when the caller had said "07700 90026", a digit short: it added a zero,
+  which is exactly what the ten-digit check from Tuesday exists to catch and can't see once the
+  model has done it. It also refused a full service at 15:30 on a Saturday that fits exactly, and
+  didn't put a complaint through.
+- **Voice: 20 of 30.** From the caller finishing to the first sound, median 2.73 s, 90th
+  percentile 4.30 s (68 turns); from the caller's last word, median 3.68 s. Section 1 calls more
+  than a second broken, so this is far off, and the model's first text is 2.32 s of the median.
+  Cost per call, median $0.0199: Claude $0.0005 and Deepgram $0.0195, against 5f's estimate of
+  $0.025. All 30 calls: $0.5704 in the call log; the spend meter, which counts high, $0.5896.
+- **The ten voice failures.** Five ended with the receptionist asking something the fixed caller
+  had no line for (a read-back to confirm, a hand-over or a message, a name it had misheard): the
+  risk in section 10's fourth row. Two were booked under a misheard surname ("Lead a sprocket",
+  "Zoe Padal"). Three went silent until the caller gave up after 45 s:
+  - a stray interim word ("Zero") a second after the caller finished counted as a barge-in, so the
+    reply stopped before it said anything; no turn followed it, and session.py starts the silence
+    prompt only after a reply has finished, so nothing was said again;
+  - in two calls the reply's first piece played and the rest never finished, with no error raised;
+    the greeting in both had also taken 18 to 24 s longer than usual. Neither call was recorded,
+    so the cause isn't known yet.
+- **Names are the weak point of speech-to-text:** 5 of the 15 names the callers gave were misheard,
+  all in failed calls.
+- **Speech-to-text split 6 lines at pauses**, so 69 lines were heard as 75 turns. Wednesday's
+  carry-over handled each one; the reply that had started was dropped before it made a sound.
+- **The speech estimate was about a fifth low** (1,386 s of audio and 11,579 characters estimated,
+  1,753 s and 13,872 measured). The $1.50 cap had room.
+- **Scrubbing held.** Before committing, the results, the audio manifest and the recordings were
+  searched for request, project and message ids, UUIDs, key shapes, emails and local paths: none,
+  and 314 request ids already replaced.
+- **Next:** a caller that answers follow-up questions (a model playing the caller from the
+  script's facts), so the voice score measures the receptionist; spelling surnames before booking;
+  the silence prompt after a barge-in that leads nowhere; a time limit on each piece of speech, and
+  every voice call recorded so a stall can be read; then endpointing and the model's first words.
+
 ## 10. Risks
 
 | Risk | What I'll do |
