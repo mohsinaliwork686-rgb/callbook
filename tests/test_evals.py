@@ -1,0 +1,168 @@
+"""The text-mode measured run against Claude, through the real SDK over a mock transport: the
+estimate, `--yes`, the cap, and the results file."""
+
+from __future__ import annotations
+
+import io
+import json
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from callbook.business import Business
+from callbook.config import Settings
+from callbook.evals import claude_estimate, run_text_eval, variant
+from callbook.llm import Usage
+from callbook.prices import model_cost
+from callbook.scripts import CallScript, load_scripts, pick_scripts
+from callbook.scrub import REMOVED
+from tests.claude_stream import Recorded, Streamed
+from tests.voice_kit import ANTHROPIC_IDS, claude_for
+
+CALLS = Path(__file__).resolve().parents[1] / "eval" / "calls"
+TODAY = date(2026, 12, 10)
+
+
+@pytest.fixture
+def scripts(business: Business) -> list[CallScript]:
+    return load_scripts(CALLS, business)
+
+
+def run(
+    chosen: list[CallScript],
+    business: Business,
+    tmp_path: Path,
+    recorded: Recorded,
+    *,
+    settings: Settings | None = None,
+    max_claude: float = 0.50,
+) -> tuple[int, str]:
+    out = io.StringIO()
+    code = run_text_eval(
+        chosen,
+        settings or Settings(db_path=tmp_path / "log.db"),
+        business,
+        out,
+        fake=False,
+        yes=True,
+        sample=True,
+        max_claude=max_claude,
+        results=tmp_path / "results",
+        today=TODAY,
+        client=recorded.client(),
+    )
+    return code, out.getvalue()
+
+
+def test_a_text_run_writes_every_call_with_its_tokens_cost_and_timings(
+    scripts: list[CallScript], business: Business, tmp_path: Path
+) -> None:
+    chosen = pick_scripts(scripts, ["question-sunday-hours", "handover-asks-for-person"])
+    recorded = claude_for(chosen)
+    code, out = run(chosen, business, tmp_path, recorded)
+    assert code == 0, out
+    data = json.loads((tmp_path / "results" / "text-2026-12-10-sample.json").read_text())
+    assert data["kind"] == "text" and data["sample"] is True and data["stopped"] is None
+    assert data["settings"] == {
+        "model": "claude-haiku-5-5",
+        "effort": "low",
+        "thinking": "adaptive",
+        "max_tokens": 2048,
+    }
+    sunday, handover = data["calls"]
+    assert (sunday["outcome"], sunday["passed"], sunday["model_calls"]) == ("answered", True, 2)
+    assert sunday["tokens"] == {"input": 824, "cache_read": 6000, "cache_write": 400, "output": 74}
+    one = model_cost("claude-haiku-5-5", Usage(412, 37, 3000, 200))
+    assert one is not None
+    assert sunday["cost_usd"]["claude"] == pytest.approx(2 * one, abs=1e-6)
+    assert len(sunday["first_text_ms"]) == 2
+    assert sunday["transcript"][1] == "caller: Are you open this Sunday, and until when?"
+    assert handover["outcome"] == "handover" and handover["expected"].startswith("handover")
+    assert any(line.startswith("tool: transfer_to_person") for line in handover["transcript"])
+    summary = data["summary"]
+    assert summary["passed"] == summary["calls"] == 2 and summary["model_calls"] == 4
+    assert summary["first_text_ms"]["n"] == 3
+    # The meter counted what the call log priced, call by call.
+    assert data["spend"]["spent_usd"]["claude"] == pytest.approx(4 * one, abs=1e-6)
+    assert len(recorded.bodies) == 4
+    assert "right end state: 2 of 2" in out and "text-2026-12-10-sample.json" in out
+
+
+def test_the_cap_stops_the_run_before_a_call_that_could_pass_it(
+    scripts: list[CallScript], business: Business, tmp_path: Path
+) -> None:
+    chosen = pick_scripts(scripts, ["question-sunday-hours"])
+    recorded = claude_for(chosen)
+    code, out = run(chosen, business, tmp_path, recorded, max_claude=0.0001)
+    data = json.loads((tmp_path / "results" / "text-2026-12-10-sample.json").read_text())
+    assert code == 1
+    assert recorded.bodies == []  # nothing was sent
+    assert data["calls"] == [] and data["stopped"].startswith("stopped before a claude request")
+    assert "stopped early" in out
+
+
+def test_an_api_error_fails_the_call_and_its_request_id_is_not_written(
+    scripts: list[CallScript], business: Business, tmp_path: Path
+) -> None:
+    chosen = pick_scripts(scripts, ["question-sunday-hours"])
+    error = {
+        "type": "error",
+        "error": {"type": "overloaded_error", "message": "Overloaded"},
+        "request_id": ANTHROPIC_IDS[1],
+    }
+    recorded = Recorded([(529, error)], request_id=ANTHROPIC_IDS[1])
+    code, out = run(chosen, business, tmp_path, recorded)
+    path = tmp_path / "results" / "text-2026-12-10-sample.json"
+    data = json.loads(path.read_text())
+    assert code == 1
+    [call] = data["calls"]
+    assert not call["passed"] and "failed" in call["outcome"]
+    [error_line] = [line for line in call["transcript"] if line.startswith("error:")]
+    assert REMOVED in error_line
+    assert ANTHROPIC_IDS[1] not in path.read_text()
+
+
+def test_a_run_with_other_settings_says_so_in_its_name(
+    scripts: list[CallScript], business: Business, tmp_path: Path
+) -> None:
+    chosen = pick_scripts(scripts, ["question-sunday-hours"])
+    settings = Settings(db_path=tmp_path / "log.db", thinking="disabled")
+    assert variant(settings, voice=False) == ["thinking-disabled"]
+    code, _ = run(chosen, business, tmp_path, claude_for(chosen), settings=settings)
+    assert code == 0
+    name = "text-2026-12-10-thinking-disabled-sample.json"
+    assert json.loads((tmp_path / "results" / name).read_text())["settings"]["thinking"] == (
+        "disabled"
+    )
+
+
+def test_without_yes_nothing_is_sent(
+    scripts: list[CallScript], business: Business, tmp_path: Path
+) -> None:
+    recorded = Recorded([Streamed([("text", "never sent")])])
+    out = io.StringIO()
+    code = run_text_eval(
+        scripts,
+        Settings(db_path=tmp_path / "log.db"),
+        business,
+        out,
+        fake=False,
+        yes=False,
+        results=tmp_path / "results",
+        client=recorded.client(),
+    )
+    assert code == 0 and recorded.bodies == [] and "nothing was sent" in out.getvalue()
+    assert not (tmp_path / "results").exists()
+
+
+def test_the_estimate_follows_the_scripts_and_errs_high(
+    scripts: list[CallScript], business: Business
+) -> None:
+    est = claude_estimate(scripts, business)
+    replies = sum(max(1, len(t.replies)) for s in scripts for t in s.turns if t.caller.strip())
+    assert est.model_calls == replies == 116
+    # Every prompt is the system prompt and the tools at least: a few thousand tokens.
+    assert est.input_tokens > 116 * 3000
+    assert 0 < est.cost < est.uncached_cost < est.worst_cost
+    assert est.worst_cost < 2.0  # what the cap is set against

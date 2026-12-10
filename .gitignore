@@ -13,3 +13,5 @@ dist/
 *.db
 *.db-wal
 *.db-shm
+# Runs of only some scripted calls (callbook eval --only ...): smoke tests, not results.
+eval/results/*-sample.json

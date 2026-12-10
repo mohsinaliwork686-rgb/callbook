@@ -221,7 +221,7 @@ def test_eval_on_an_empty_folder_says_so(
     assert "no scripted calls" in capsys.readouterr().err
 
 
-def test_eval_with_claude_needs_a_key(
+def test_eval_with_claude_prints_the_estimate_and_needs_yes_and_a_key(
     db_path: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -231,5 +231,45 @@ def test_eval_with_claude_needs_a_key(
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     calls = Path(__file__).resolve().parents[1] / "eval" / "calls"
-    assert main(["--db", str(db_path), "eval", str(calls)]) == 2
+    assert main(["--db", str(db_path), "eval", str(calls)]) == 0
+    out = capsys.readouterr().out
+    assert "text eval: 30 scripted calls" in out and "nothing was sent" in out
+    assert "hard cap $0.50 (--max-claude)" in out
+    assert main(["--db", str(db_path), "eval", "--yes", str(calls)]) == 2
     assert "callbook eval" in capsys.readouterr().err
+
+
+def test_eval_picks_calls_by_id_and_refuses_unknown_ones(
+    db_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = Path(__file__).resolve().parents[1] / "eval" / "calls"
+    args = ["--db", str(db_path), "eval", "--fake", str(calls)]
+    assert main([*args, "--only", "silence", "--only", "spam-robocall"]) == 0
+    assert "2 of 2 scripted calls" in capsys.readouterr().out
+    assert main([*args, "--only", "no-such-call"]) == 2
+    assert "no scripted call called no-such-call" in capsys.readouterr().err
+
+
+def test_the_voice_run_isnt_faked(db_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--db", str(db_path), "eval", "--voice", "--fake"]) == 2
+    assert "callbook serve --fake" in capsys.readouterr().err
+
+
+def test_voices_and_the_voice_run_print_estimates_without_yes(
+    db_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    audio = tmp_path / "audio"
+    assert main(["--db", str(db_path), "voices", "--out", str(audio)]) == 0
+    out = capsys.readouterr().out
+    assert "caller voices: 69 lines, 138 to generate" in out and "nothing was sent" in out
+    assert not audio.exists()
+    assert main(["--db", str(db_path), "eval", "--voice", "--audio", str(audio)]) == 2
+    out = capsys.readouterr().out
+    assert "voice eval: 30 scripted calls" in out and "callbook voices --yes" in out
+
+
+def test_results_with_none_yet_says_where_they_come_from(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["results", "--folder", str(tmp_path)]) == 1
+    assert "callbook eval --yes" in capsys.readouterr().err

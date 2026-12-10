@@ -1,0 +1,754 @@
+"""The 30 scripted calls, measured: in text against Claude, and by voice through the live
+pipeline (plan, section 5i).
+
+**Text mode** (`callbook eval`) sends each script's caller lines to the conversation as typed
+text. With `--fake` the model's side is each script's own replies, which is how CI runs them and
+costs nothing. Without it the lines go to Claude, and the end state is checked against the diary
+and the call log, never the wording.
+
+**Voice mode** (`callbook eval --voice`) plays each call down a live line in real time: the
+caller's lines as Aura spoke them (voices.py), at speaking speed with silence between, into
+Deepgram's streaming speech-to-text, the turns it hears into the conversation with Claude, the
+reply's sentences into Aura's streaming voice, and its audio back to a simulated caller who plays
+it in real time and answers when it ends (caller.py). The session's stage times give the time to
+first sound for every turn, and the caller's side gives their own view of the wait. A few calls'
+provider streams are recorded for the replay tests (recording.py).
+
+Both are paid, so each prints an estimate and sends nothing without `--yes`, and each has hard
+caps (spend.py): the run stops before any request that could take Claude or Deepgram past them.
+Results go to eval/results/ (results.py), scrubbed."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import tempfile
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import asdict, dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any, Protocol, TextIO
+
+import anthropic
+
+from callbook.audio import AudioFormat
+from callbook.brain import MAX_MODEL_CALLS, STILL_THERE, Conversation, system_prompt
+from callbook.business import Business
+from callbook.caller import ANSWER_PAUSE, Line, VoiceCaller
+from callbook.calls import CallLog
+from callbook.claude import DEFAULT_MODEL, MAX_TOKENS, ClaudeLLM, claude_client, has_credentials
+from callbook.clock import FixedClock, SystemClock
+from callbook.config import Settings
+from callbook.listen import (
+    CallerFinished,
+    DeepgramListener,
+    Listener,
+    ListenError,
+    Recorded,
+    TurnDetector,
+)
+from callbook.llm import LLM, ModelRequest, Usage
+from callbook.prices import CHECKED, CLAUDE_SOURCE, DEEPGRAM_SOURCE, model_cost
+from callbook.recording import RECORDED, RecordingSocket, RecordingTransport, write_recorded_call
+from callbook.results import (
+    RESULTS,
+    call_numbers,
+    describe_run,
+    expected_text,
+    results_name,
+    summarise,
+    transcript,
+    voice_turns,
+    write_results,
+)
+from callbook.scripts import CallScript, ScriptRun, check, prepare_store, run_script
+from callbook.session import SILENCE_SECONDS, CallSession
+from callbook.sockets import Socket, connect
+from callbook.speak import DeepgramSpeaker, Speaker, SpeakError, speak_url
+from callbook.spend import (
+    Budget,
+    BudgetStop,
+    MeteredLLM,
+    MeteredSpeaker,
+    NoPrice,
+    listening_cost,
+    request_tokens,
+    speech_cost,
+    worst_model_cost,
+)
+from callbook.tools import tool_schemas
+from callbook.voices import AUDIO, CHANNELS, CHARACTERS_PER_SECOND, line_audio, read_manifest
+
+NO_CREDENTIALS = (
+    "callbook eval talks to Claude and needs ANTHROPIC_API_KEY in the environment "
+    "(or an `ant auth login` profile).\nTo run the scripted calls without a key: "
+    "callbook eval --fake"
+)
+NO_DEEPGRAM = (
+    "callbook eval --voice needs DEEPGRAM_API_KEY in the environment as well (read it into the "
+    "shell with `read -s`, never from a file)"
+)
+
+# The calls whose provider streams the voice run records for the replay tests, when they run: a
+# booking, a caller who talks over the reply, a message taken and a hand-over.
+RECORD = (
+    "book-basic-service-thursday",
+    "book-caller-interrupts",
+    "not-covered-stock",
+    "handover-asks-for-person",
+)
+
+# For the estimates only, guesses rather than measurements: what one model call writes (low
+# effort's thinking, then a sentence or a tool call), what a tool result adds to the next
+# request, and how much longer Claude's replies are than the scripts' own.
+EXPECTED_OUTPUT_TOKENS = 250
+TOOL_RESULT_TOKENS = 150
+REPLY_MARGIN = 1.5
+# Seconds a voice turn adds on top of the audio: the end-of-speech wait and the answer's delay.
+TURN_OVERHEAD_SECONDS = 2.0
+
+
+# ---------------------------------------------------------------------------- estimates
+
+
+@dataclass(frozen=True)
+class ClaudeEstimate:
+    model_calls: int
+    input_tokens: int
+    output_tokens: int
+    cost: float  # with the cache working as planned
+    uncached_cost: float
+    worst_cost: float
+
+
+def claude_estimate(
+    scripts: Sequence[CallScript], business: Business, model: str = DEFAULT_MODEL
+) -> ClaudeEstimate:
+    """Model calls as each script's own replies have them. Priced two ways: with the cache as
+    planned (section 5f: each call's first request writes its prompt to the cache, and every later
+    one reads what came before and writes only what is new), and with no caching at all. And the
+    worst case, which the cap is there for: every turn using all its model calls and each call its
+    whole max_tokens, uncached."""
+    tools = tool_schemas([s.id for s in business.services])
+    calls = inputs = outputs = 0
+    planned = uncached = worst = 0.0
+    for script in scripts:
+        base = request_tokens(ModelRequest(system_prompt(business, script.now), [], tools))
+        history = worst_history = 0
+        previous = 0  # the last request's prompt, which the next one reads from the cache
+        for turn in script.turns:
+            if not turn.caller.strip():
+                continue  # a silence gets a fixed line, not a model call
+            said = round(len(turn.caller) / 3) + 10
+            history += said
+            worst_history += said
+            n = max(1, len(turn.replies))
+            for i in range(n):
+                prompt = base + history
+                calls += 1
+                inputs += prompt
+                outputs += EXPECTED_OUTPUT_TOKENS
+                # Priced call by call: the long-prompt rate depends on each prompt alone.
+                planned += _priced(
+                    model,
+                    Usage(
+                        output_tokens=EXPECTED_OUTPUT_TOKENS,
+                        cache_read_tokens=previous,
+                        cache_write_tokens=prompt - previous,
+                    ),
+                )
+                uncached += _priced(
+                    model, Usage(input_tokens=prompt, output_tokens=EXPECTED_OUTPUT_TOKENS)
+                )
+                previous = prompt
+                history += EXPECTED_OUTPUT_TOKENS + (TOOL_RESULT_TOKENS if i < n - 1 else 0)
+            for _ in range(MAX_MODEL_CALLS):
+                worst += worst_model_cost(model, base + worst_history, MAX_TOKENS)
+                worst_history += MAX_TOKENS + TOOL_RESULT_TOKENS
+    return ClaudeEstimate(calls, inputs, outputs, planned, uncached, worst)
+
+
+def _priced(model: str, usage: Usage) -> float:
+    cost = model_cost(model, usage)
+    if cost is None:
+        raise NoPrice(f"no price for {model}: add it to prices.py from the pricing page first")
+    return cost
+
+
+@dataclass(frozen=True)
+class SpeechEstimate:
+    seconds: float
+    characters: int
+    cost: float
+
+
+def speech_estimate(
+    scripts: Sequence[CallScript], business: Business, audio_root: Path, settings: Settings
+) -> SpeechEstimate:
+    """Speech-to-text hears the whole call, silence included, as a microphone sends it; the
+    voice speaks the greeting, every reply and any silence prompt."""
+    lengths = {
+        (e["call"], e["turn"]): max((f["seconds"] for f in e["files"].values()), default=0.0)
+        for e in read_manifest(audio_root)["lines"]
+    }
+    seconds = 0.0
+    characters = 0
+    for script in scripts:
+        characters += len(business.greeting)
+        seconds += len(business.greeting) / CHARACTERS_PER_SECOND
+        for number, turn in enumerate(script.turns, start=1):
+            if not turn.caller.strip():
+                characters += len(STILL_THERE)
+                seconds += SILENCE_SECONDS + len(STILL_THERE) / CHARACTERS_PER_SECOND
+                continue
+            spoken = lengths.get((script.id, number), len(turn.caller) / CHARACTERS_PER_SECOND)
+            reply = round(sum(len(r.text) for r in turn.replies) * REPLY_MARGIN)
+            characters += reply
+            seconds += ANSWER_PAUSE + spoken + TURN_OVERHEAD_SECONDS
+            seconds += reply / CHARACTERS_PER_SECOND
+    cost = listening_cost(seconds, settings.stt_model) + speech_cost(characters, settings.tts_voice)
+    return SpeechEstimate(seconds, characters, cost)
+
+
+def describe_claude(est: ClaudeEstimate, model: str, cap: float) -> list[str]:
+    return [
+        f"  Claude ({model}): about {est.model_calls} model calls, {est.input_tokens:,} tokens "
+        f"in and {est.output_tokens:,} out",
+        f"    about ${est.cost:.3f} with the prompt cache working as planned, "
+        f"${est.uncached_cost:.3f} if nothing were cached; at most ${est.worst_cost:.2f} if "
+        "every turn used all its model calls and tokens",
+        f"    hard cap ${cap:.2f} (--max-claude): the run stops before any model call that "
+        "could pass it",
+    ]
+
+
+def describe_speech(est: SpeechEstimate, settings: Settings, cap: float) -> list[str]:
+    stt = listening_cost(est.seconds, settings.stt_model)
+    tts = speech_cost(est.characters, settings.tts_voice)
+    return [
+        f"  Deepgram: about {est.seconds / 60:.1f} minutes heard by {settings.stt_model} "
+        f"(${stt:.3f}) and {est.characters:,} characters spoken by {settings.tts_voice} "
+        f"(${tts:.3f}), about ${est.cost:.3f} of credit",
+        f"    hard cap ${cap:.2f} (--max-deepgram): the run stops before any audio or "
+        "sentence that would pass it",
+    ]
+
+
+# ---------------------------------------------------------------------------- shared
+
+
+def settings_data(settings: Settings, *, voice: bool) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "model": settings.model,
+        "effort": settings.effort,
+        "thinking": settings.thinking,
+        "max_tokens": MAX_TOKENS,
+    }
+    if voice:
+        data |= {
+            "stt_model": settings.stt_model,
+            "tts_voice": settings.tts_voice,
+            "endpointing_ms": settings.endpointing_ms,
+            "utterance_end_ms": settings.utterance_end_ms,
+            "silence_seconds": SILENCE_SECONDS,
+        }
+    return data
+
+
+def variant(settings: Settings, *, voice: bool) -> list[str]:
+    """What sets this run apart from the defaults, for its file name."""
+    out = []
+    if settings.model != DEFAULT_MODEL:
+        out.append(settings.model)
+    if settings.effort != "low":
+        out.append(f"effort-{settings.effort}")
+    if settings.thinking != "adaptive":
+        out.append(f"thinking-{settings.thinking}")
+    if voice and settings.endpointing_ms != 300:
+        out.append(f"endpointing-{settings.endpointing_ms}")
+    if voice and settings.utterance_end_ms != 1000:
+        out.append(f"utterance-end-{settings.utterance_end_ms}")
+    return out
+
+
+def prices_data() -> dict[str, Any]:
+    return {"checked": CHECKED, "claude": CLAUDE_SOURCE, "deepgram": DEEPGRAM_SOURCE}
+
+
+# ---------------------------------------------------------------------------- text mode
+
+
+def run_text_eval(
+    scripts: Sequence[CallScript],
+    settings: Settings,
+    business: Business,
+    out: TextIO,
+    *,
+    fake: bool,
+    yes: bool = False,
+    sample: bool = False,
+    max_claude: float = 0.50,
+    results: Path = RESULTS,
+    today: date | None = None,
+    client: anthropic.AsyncAnthropic | None = None,
+) -> int:
+    """Every scripted call in text, each with a fresh diary, every call logged."""
+    if fake:
+        return _text_fake(scripts, settings, business, out)
+    est = claude_estimate(scripts, business, settings.model)
+    out.write(f"text eval: {len(scripts)} scripted calls\n")
+    out.write("\n".join(describe_claude(est, settings.model, max_claude)) + "\n")
+    if not yes:
+        out.write("nothing was sent; run again with --yes to make the calls\n")
+        return 0
+    if client is None and not has_credentials():
+        print(NO_CREDENTIALS, file=sys.stderr)
+        return 2
+    log = CallLog(settings.db_path, _log_clock(business))
+    budget = Budget({"claude": max_claude})
+    calls: list[dict[str, Any]] = []
+
+    async def go() -> None:
+        live = client or claude_client()
+        for script in scripts:
+            llm = MeteredLLM(
+                ClaudeLLM(
+                    live, model=settings.model, effort=settings.effort, thinking=settings.thinking
+                ),
+                budget,
+                max_tokens=MAX_TOKENS,
+            )
+            try:
+                run = await _run_text(script, llm, business, log)
+            except BudgetStop:
+                return
+            calls.append(_text_call(script, run, log, llm))
+            _progress(out, calls[-1])
+
+    asyncio.run(go())
+    today = today or date.today()
+    named = variant(settings, voice=False)
+    data: dict[str, Any] = {
+        "kind": "text",
+        "channel": None,
+        "measured": today.isoformat(),
+        "variant": named,
+        "sample": sample,
+        "settings": settings_data(settings, voice=False),
+        "prices": prices_data(),
+        "estimate": asdict(est),
+        "spend": budget.summary(),
+        "stopped": budget.stopped,
+        "calls": calls,
+        "summary": summarise(calls, voice=False),
+    }
+    path = results / results_name("text", today, variant=named, sample=sample)
+    removed = write_results(path, data)
+    _finish(out, data, path, removed)
+    return 0 if calls and all(c["passed"] for c in calls) and not budget.stopped else 1
+
+
+async def _run_text(script: CallScript, llm: LLM, business: Business, log: CallLog) -> ScriptRun:
+    with tempfile.TemporaryDirectory() as tmp:
+        return await run_script(
+            script, llm=llm, business=business, store_path=Path(tmp) / "diary.db", log=log
+        )
+
+
+def _text_call(script: CallScript, run: ScriptRun, log: CallLog, llm: MeteredLLM) -> dict[str, Any]:
+    record = log.get(run.call_id)
+    assert record is not None
+    return {
+        "id": script.id,
+        "category": script.category,
+        "description": script.description,
+        "expected": expected_text(script.expect),
+        "outcome": run.outcome,
+        "passed": run.passed,
+        "problems": run.problems,
+        **call_numbers(record),
+        "unmetered_model_calls": llm.unmetered,
+        "first_text_ms": [round(ms, 1) for ms in record.turn_latencies()],
+        "transcript": transcript(record),
+    }
+
+
+def _text_fake(
+    scripts: Sequence[CallScript], settings: Settings, business: Business, out: TextIO
+) -> int:
+    log = CallLog(settings.db_path, _log_clock(business))
+
+    async def go() -> list[ScriptRun]:
+        runs = []
+        for script in scripts:
+            run = await _run_text(script, script.fake_llm(), business, log)
+            verdict = "pass" if run.passed else "FAIL"
+            out.write(f"{verdict}  {script.category:<12} {script.id:<36} {run.outcome}\n")
+            for problem in run.problems:
+                out.write(f"      {problem}\n")
+            out.flush()
+            runs.append(run)
+        return runs
+
+    runs = asyncio.run(go())
+    passed = sum(1 for run in runs if run.passed)
+    out.write(
+        f"\n{passed} of {len(runs)} scripted calls reached the expected end state, with the "
+        "scripted model replies. Each call is in the log: callbook calls\n"
+    )
+    return 0 if passed == len(runs) else 1
+
+
+# ---------------------------------------------------------------------------- voice mode
+
+
+class VoiceServices(Protocol):
+    """Where a voice call's ears, mouth and model come from. Live: Deepgram and Claude."""
+
+    stt_model: str
+    tts_voice: str
+
+    async def listener(self, audio_format: AudioFormat) -> Listener: ...
+
+    def speaker(self, audio_format: AudioFormat, log: list[dict[str, Any]] | None) -> Speaker: ...
+
+    def llm(self, sink: list[dict[str, Any]] | None) -> LLM: ...
+
+
+class LiveServices:
+    """Deepgram's streaming speech-to-text and Aura, and Claude through an HTTP transport that
+    can keep the response streams of the calls being recorded."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        connect: Callable[..., Awaitable[Socket]] = connect,
+        transport: RecordingTransport | None = None,
+    ) -> None:
+        if not settings.deepgram_api_key:
+            raise ValueError("the voice run needs DEEPGRAM_API_KEY")
+        self.settings = settings
+        self.key = settings.deepgram_api_key
+        self.connect = connect
+        self.stt_model = settings.stt_model
+        self.tts_voice = settings.tts_voice
+        self.transport = transport or RecordingTransport()
+        self.client = claude_client(
+            http_client=anthropic.DefaultAsyncHttpxClient(transport=self.transport)
+        )
+
+    async def listener(self, audio_format: AudioFormat) -> Listener:
+        s = self.settings
+        return await DeepgramListener.open(
+            self.key,
+            audio_format,
+            model=s.stt_model,
+            endpointing_ms=s.endpointing_ms,
+            utterance_end_ms=s.utterance_end_ms,
+            connect=self.connect,
+        )
+
+    def speaker(self, audio_format: AudioFormat, log: list[dict[str, Any]] | None) -> Speaker:
+        url = speak_url(
+            voice=self.tts_voice,
+            encoding=audio_format.encoding,
+            sample_rate=audio_format.sample_rate,
+        )
+        headers = {"Authorization": f"Token {self.key}"}
+
+        async def open_socket() -> Socket:
+            socket = await self.connect(url, headers)
+            return socket if log is None else RecordingSocket(socket, log)
+
+        return DeepgramSpeaker(open_socket, voice=self.tts_voice)
+
+    def llm(self, sink: list[dict[str, Any]] | None) -> LLM:
+        self.transport.sink = sink
+        s = self.settings
+        return ClaudeLLM(self.client, model=s.model, effort=s.effort, thinking=s.thinking)
+
+
+@dataclass
+class VoiceRunOptions:
+    channel: str = "browser"
+    audio: Path = AUDIO
+    record: Sequence[str] = RECORD
+    record_to: Path = RECORDED
+    silence_seconds: float = SILENCE_SECONDS
+    max_call_seconds: float = 300.0
+    speed: float = 1.0  # 1.0 is real time; tests run faster
+
+
+async def voice_call(
+    script: CallScript,
+    *,
+    services: VoiceServices,
+    business: Business,
+    log: CallLog,
+    budget: Budget,
+    settings: Settings,
+    options: VoiceRunOptions,
+    today: date,
+) -> dict[str, Any] | None:
+    """One scripted call by voice. None if the spend cap stopped it."""
+    audio_format = CHANNELS[options.channel]
+    audio = {
+        number: line_audio(options.audio, script.id, number, audio_format)
+        for number, turn in enumerate(script.turns, start=1)
+        if turn.caller.strip()
+    }
+    recording = script.id in options.record
+    sink: list[dict[str, Any]] | None = [] if recording else None
+    speak_log: list[dict[str, Any]] | None = [] if recording else None
+    llm = MeteredLLM(services.llm(sink), budget, max_tokens=MAX_TOKENS)
+    listener = await services.listener(audio_format)
+    speaker = MeteredSpeaker(
+        services.speaker(audio_format, speak_log), budget, voice=services.tts_voice
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        clock = FixedClock(script.now)
+        store = prepare_store(script, business, Path(tmp) / "diary.db", clock)
+        conversation = Conversation(
+            business=business,
+            store=store,
+            llm=llm,
+            recorder=log.start(options.channel, caller=f"script: {script.id}"),
+            clock=clock,
+        )
+        line = Line(audio_format, speed=options.speed)
+        session = CallSession(
+            conversation,
+            listener,
+            speaker,
+            line,
+            silence_seconds=options.silence_seconds,
+            max_seconds=options.max_call_seconds,
+            stt_model=services.stt_model,
+            tts_voice=services.tts_voice,
+        )
+        line.session = session
+
+        def meter(seconds: float) -> None:
+            budget.spend("deepgram", listening_cost(seconds, services.stt_model))
+
+        caller = VoiceCaller(script, audio, line, session, on_frame=meter, speed=options.speed)
+        calling = asyncio.create_task(caller.run())
+        try:
+            result = await session.run()
+        finally:
+            caller.ended.set()
+            line.hang_up()
+            report = await calling
+        problems = check(script.expect, store, result.outcome, conversation)
+    if budget.stopped:
+        return None
+    record = log.get(conversation.recorder.id)
+    assert record is not None
+    said = {n: t.caller for n, t in enumerate(script.turns, start=1)}
+    data: dict[str, Any] = {
+        "id": script.id,
+        "category": script.category,
+        "description": script.description,
+        "expected": expected_text(script.expect),
+        "outcome": result.outcome,
+        "passed": not problems,
+        "problems": problems,
+        "ended_by": result.ended_by,
+        **call_numbers(record),
+        "unmetered_model_calls": llm.unmetered,
+        "lines": [
+            {"turn": s.turn, "said": said[s.turn], "wait_ms": s.wait_ms, "cut_in": s.cut_in}
+            for s in report.lines
+        ],
+        "caller_gave_up": report.gave_up,
+        "turns": voice_turns(record),
+        "barge_ins": record.barge_ins(),
+        "silence_prompts": sum(
+            1 for e in record.events if e.kind == "stage" and e.data.get("name") == "silence"
+        ),
+        "transcript": transcript(record),
+        "recorded": None,
+    }
+    if recording:
+        folder = options.record_to / script.id
+        write_recorded_call(
+            folder,
+            call={
+                "script": script.id,
+                "recorded": today.isoformat(),
+                "format": {
+                    "encoding": audio_format.encoding,
+                    "sample_rate": audio_format.sample_rate,
+                },
+                "settings": settings_data(settings, voice=True),
+                "caller": {
+                    # What speech-to-text was sent: the microphone may have sent a frame or two
+                    # more after the call ended, which went nowhere.
+                    "audio_bytes": getattr(listener, "audio_bytes", report.audio_bytes),
+                    "lines": [{"turn": s.turn, "at_bytes": s.at_bytes} for s in report.lines],
+                },
+                "outcome": result.outcome,
+                "passed": not problems,
+                "heard": heard_in(listener),
+                "said_to_the_model": [t["heard"] for t in data["turns"]],
+                "barge_ins": data["barge_ins"],
+                "silence_prompts": data["silence_prompts"],
+                "unmetered_model_calls": llm.unmetered,
+            },
+            listen=getattr(listener, "recording", []),
+            claude=sink or [],
+            speak=speak_log or [],
+        )
+        data["recorded"] = str(folder)
+    return data
+
+
+def heard_in(listener: Listener) -> list[str]:
+    """The turns a live listener's recorded messages end, as the turn detector reads them."""
+    detector = TurnDetector()
+    recording: list[Recorded] = getattr(listener, "recording", [])
+    return [
+        e.text for r in recording for e in detector.feed(r.message) if isinstance(e, CallerFinished)
+    ]
+
+
+def run_voice_eval(
+    scripts: Sequence[CallScript],
+    settings: Settings,
+    business: Business,
+    out: TextIO,
+    *,
+    yes: bool,
+    sample: bool = False,
+    max_claude: float = 0.50,
+    max_deepgram: float = 2.00,
+    options: VoiceRunOptions | None = None,
+    results: Path = RESULTS,
+    today: date | None = None,
+    services: VoiceServices | None = None,
+) -> int:
+    options = options or VoiceRunOptions()
+    today = today or date.today()
+    missing = [
+        f"{script.id} line {n}"
+        for script in scripts
+        for n, turn in enumerate(script.turns, start=1)
+        if turn.caller.strip()
+        and not any(
+            (options.audio / f"{channel}/{script.id}-{n}.wav").exists() for channel in CHANNELS
+        )
+    ]
+    claude = claude_estimate(scripts, business, settings.model)
+    speech = speech_estimate(scripts, business, options.audio, settings)
+    out.write(
+        f"voice eval: {len(scripts)} scripted calls in the {options.channel} format, in real "
+        f"time (about {speech.seconds / 60:.0f} minutes)\n"
+    )
+    out.write("\n".join(describe_claude(claude, settings.model, max_claude)) + "\n")
+    out.write("\n".join(describe_speech(speech, settings, max_deepgram)) + "\n")
+    recorded = [s.id for s in scripts if s.id in options.record]
+    if recorded:
+        out.write(f"  records the provider streams of {', '.join(recorded)}\n")
+    if missing:
+        out.write(
+            f"no caller audio yet for {len(missing)} lines (first: {missing[0]}); run "
+            "`callbook voices --yes` first\n"
+        )
+        return 2
+    if not yes:
+        out.write("nothing was sent; run again with --yes to make the calls\n")
+        return 0
+    if services is None:
+        if not has_credentials():
+            print(NO_CREDENTIALS.replace("callbook eval", "callbook eval --voice"), file=sys.stderr)
+            return 2
+        if not settings.deepgram_api_key:
+            print(NO_DEEPGRAM, file=sys.stderr)
+            return 2
+        services = LiveServices(settings)
+    live = services
+    log = CallLog(settings.db_path, _log_clock(business))
+    budget = Budget({"claude": max_claude, "deepgram": max_deepgram})
+    calls: list[dict[str, Any]] = []
+    failure: str | None = None
+
+    async def go() -> str | None:
+        for number, script in enumerate(scripts, start=1):
+            out.write(f"      calling: {script.id} ({number} of {len(scripts)})\n")
+            out.flush()
+            try:
+                call = await voice_call(
+                    script,
+                    services=live,
+                    business=business,
+                    log=log,
+                    budget=budget,
+                    settings=settings,
+                    options=options,
+                    today=today,
+                )
+            except (ListenError, SpeakError) as exc:
+                return f"{script.id}: {exc}"
+            if call is None:
+                return None
+            calls.append(call)
+            _progress(out, call)
+        return None
+
+    failure = asyncio.run(go())
+    named = variant(settings, voice=True)
+    data: dict[str, Any] = {
+        "kind": "voice",
+        "channel": options.channel,
+        "measured": today.isoformat(),
+        "variant": named,
+        "sample": sample,
+        "settings": settings_data(settings, voice=True),
+        "prices": prices_data(),
+        "estimate": {"claude": asdict(claude), "speech": asdict(speech)},
+        "spend": budget.summary(),
+        "stopped": budget.stopped or failure,
+        "calls": calls,
+        "summary": summarise(calls, voice=True),
+    }
+    kind = "voice" if options.channel == "browser" else f"voice-{options.channel}"
+    path = results / results_name(kind, today, variant=named, sample=sample)
+    removed = write_results(path, data)
+    if failure:
+        print(f"callbook: stopped: {failure}", file=sys.stderr)
+    _finish(out, data, path, removed)
+    if failure:
+        return 2
+    return 0 if calls and all(c["passed"] for c in calls) and not budget.stopped else 1
+
+
+# ---------------------------------------------------------------------------- output
+
+
+def _progress(out: TextIO, call: dict[str, Any]) -> None:
+    verdict = "pass" if call["passed"] else "FAIL"
+    cost = call["cost_usd"]["total"]
+    money = "unknown" if cost is None else f"${cost:.4f}"
+    out.write(f"{verdict}  {call['category']:<12} {call['id']:<36} {call['outcome']:<18} {money}\n")
+    for problem in call["problems"]:
+        out.write(f"      {problem}\n")
+    out.flush()
+
+
+def _finish(out: TextIO, data: dict[str, Any], path: Path, removed: int) -> None:
+    if data["stopped"]:
+        out.write(f"\nstopped early: {data['stopped']}\n")
+    out.write(f"\nwrote {path} ({removed} identifiers removed before writing)\n\n")
+    out.write("\n".join(describe_run(data)) + "\n")
+    out.flush()
+
+
+def _log_clock(business: Business) -> SystemClock:
+    return SystemClock(business.zone)
+
+
+def load_results(path: Path) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return data
