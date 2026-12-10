@@ -18,6 +18,7 @@ import anthropic
 from callbook.llm import LLMError, LLMEvent, ModelRequest, ModelTurn, TextDelta, Usage
 
 DEFAULT_MODEL = "claude-haiku-5-5"
+MAX_TOKENS = 2048
 EFFORTS = ("low", "medium", "high")
 THINKING = ("adaptive", "disabled")
 
@@ -30,7 +31,7 @@ class ClaudeLLM:
         model: str = DEFAULT_MODEL,
         effort: str = "low",
         thinking: str = "adaptive",
-        max_tokens: int = 2048,
+        max_tokens: int = MAX_TOKENS,
     ) -> None:
         if effort not in EFFORTS:
             raise ValueError(f"effort must be one of {EFFORTS}")
