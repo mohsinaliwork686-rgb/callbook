@@ -58,6 +58,14 @@
           "say": "Done. Your gear tune is now on Saturday the twelfth at half past nine."
         }
       ]
+    },
+    {
+      "caller": "Yes, please.",
+      "replies": [
+        {
+          "say": "You're all set. See you on Saturday."
+        }
+      ]
     }
   ],
   "expect": {

@@ -162,9 +162,24 @@ class Toolbox:
         phone = self._phone(args.text("phone"))
         args.no_others()
         found = self.store.find(phone)
-        data: dict[str, Any] = {
-            "bookings": [self._describe(b, self._service_of(b)) for b in found[:5]]
-        }
+        now = self.store.clock.now()
+        minutes = self.business.rules.change_notice_minutes
+        notice = timedelta(minutes=minutes)
+        hours = f"{minutes // 60} hours" if minutes % 60 == 0 else f"{minutes} minutes"
+        bookings = []
+        for booking in found[:5]:
+            described = self._describe(booking, self._service_of(booking))
+            starts = self.business.at(booking.day, booking.start)
+            if starts - now < notice:
+                described["can_change_by_phone"] = False
+                described["why"] = (
+                    f"It starts in less than {hours}, so it can't be moved or cancelled now. "
+                    "Don't offer new times: offer to take a message for the shop."
+                )
+            else:
+                described["can_change_by_phone"] = True
+            bookings.append(described)
+        data: dict[str, Any] = {"bookings": bookings}
         if not found:
             data["note"] = f"No upcoming bookings for {format_phone(phone)}."
         return data
@@ -399,8 +414,9 @@ def tool_schemas(service_ids: list[str]) -> list[ToolParam]:
         ),
         tool(
             "find_booking",
-            "Upcoming bookings made with a phone number, for a caller who wants to move or cancel "
-            "but doesn't know the reference.",
+            "Upcoming bookings made with a phone number, for a caller who wants to move or cancel. "
+            "Each booking says whether it can still be changed by phone; if it can't, offer to "
+            "take a message instead of new times.",
             {"phone": phone},
             ["phone"],
         ),

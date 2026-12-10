@@ -45,6 +45,14 @@
           "say": "Done. Your basic service is now on Friday the eleventh at two."
         }
       ]
+    },
+    {
+      "caller": "Yes, please.",
+      "replies": [
+        {
+          "say": "You're all set. See you on Friday."
+        }
+      ]
     }
   ],
   "expect": {

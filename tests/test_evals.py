@@ -161,8 +161,8 @@ def test_the_estimate_follows_the_scripts_and_errs_high(
 ) -> None:
     est = claude_estimate(scripts, business)
     replies = sum(max(1, len(t.replies)) for s in scripts for t in s.turns if t.caller.strip())
-    assert est.model_calls == replies == 116
+    assert est.model_calls == replies == 120
     # Every prompt is the system prompt and the tools at least: a few thousand tokens.
-    assert est.input_tokens > 116 * 3000
+    assert est.input_tokens > 120 * 3000
     assert 0 < est.cost < est.uncached_cost < est.worst_cost
     assert est.worst_cost < 2.0  # what the cap is set against

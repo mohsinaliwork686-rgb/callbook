@@ -75,7 +75,7 @@ def test_numbers_are_read_out_a_digit_at_a_time() -> None:
 
 def test_every_spoken_line_gets_a_voice_by_its_calls_place(scripts: list[CallScript]) -> None:
     lines = caller_lines(scripts)
-    assert len(lines) == 69  # the silent call's two turns have no audio
+    assert len(lines) == 73  # the silent call's two turns have no audio
     assert {line.voice for line in lines} == set(CALLER_VOICES)
     first, second = scripts[0].id, scripts[1].id
     assert {line.voice for line in lines if line.call == first} == {CALLER_VOICES[0]}
@@ -113,7 +113,7 @@ def test_each_line_is_made_in_both_formats_once(scripts: list[CallScript], tmp_p
     chosen = ["book-basic-service-thursday", "move-by-reference"]
     code, out, _, asked = voices(scripts, root, only=chosen)
     assert code == 0, out
-    assert len(asked) == 2 * 5  # four lines and one, each twice
+    assert len(asked) == 2 * 6  # four lines and two, each twice
     assert asked[0] == (
         "Hi, can I book a basic service for Thursday morning? I'm Tom Cassette, "
         "0 7 7 0 0, 9 0 0, 2 0 1.",
@@ -125,7 +125,7 @@ def test_each_line_is_made_in_both_formats_once(scripts: list[CallScript], tmp_p
     assert (root / "phone/book-basic-service-thursday-1.wav").read_bytes()[20:22] == b"\x07\x00"
     assert abs(browser.duration_ms - phone.duration_ms) < 1
     manifest = read_manifest(root)
-    [entry] = [e for e in manifest["lines"] if e["call"] == "move-by-reference"]
+    entry = next(e for e in manifest["lines"] if e["call"] == "move-by-reference")
     assert (
         entry["voice"]
         == CALLER_VOICES[scripts.index(next(s for s in scripts if s.id == "move-by-reference")) % 2]
@@ -141,7 +141,7 @@ def test_each_line_is_made_in_both_formats_once(scripts: list[CallScript], tmp_p
     code, out, _, asked = voices(scripts, root, only=chosen)
     assert code == 0 and asked == [] and "nothing to send" in out
     # A different voice is different audio: those lines are made again.
-    assert len(pending(caller_lines(scripts, ("aura-2-thalia-en",)), root)) == 2 * 69
+    assert len(pending(caller_lines(scripts, ("aura-2-thalia-en",)), root)) == 2 * 73
 
 
 def test_the_cap_stops_before_a_line_that_would_pass_it(

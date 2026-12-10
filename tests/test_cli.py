@@ -261,7 +261,7 @@ def test_voices_and_the_voice_run_print_estimates_without_yes(
     audio = tmp_path / "audio"
     assert main(["--db", str(db_path), "voices", "--out", str(audio)]) == 0
     out = capsys.readouterr().out
-    assert "caller voices: 69 lines, 138 to generate" in out and "nothing was sent" in out
+    assert "caller voices: 73 lines, 146 to generate" in out and "nothing was sent" in out
     assert not audio.exists()
     assert main(["--db", str(db_path), "eval", "--voice", "--audio", str(audio)]) == 2
     out = capsys.readouterr().out

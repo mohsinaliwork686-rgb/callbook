@@ -50,6 +50,14 @@
           "say": "Thanks. Your brake bleed on Thursday at one is cancelled."
         }
       ]
+    },
+    {
+      "caller": "Yes, please cancel it.",
+      "replies": [
+        {
+          "say": "That's all done."
+        }
+      ]
     }
   ],
   "expect": {

@@ -320,3 +320,15 @@ def test_refusals_dont_record_anything_done(tools: Toolbox) -> None:
 def test_times_with_one_digit_hours_are_read(tools: Toolbox, store: BookingStore) -> None:
     ok(tools, "book_appointment", **{**BOOKING, "time": "9:30"})
     assert store.bookings()[0].start == time(9, 30)
+
+
+def test_find_booking_says_when_a_booking_is_too_close_to_change(
+    tools: Toolbox, clock: FixedClock
+) -> None:
+    ok(tools, "book_appointment", **BOOKING)
+    [early] = ok(tools, "find_booking", phone=PHONE)["bookings"]
+    assert early["can_change_by_phone"] is True and "why" not in early
+    clock.at = london(2026, 12, 10, 8, 30)
+    [late] = ok(tools, "find_booking", phone=PHONE)["bookings"]
+    assert late["can_change_by_phone"] is False
+    assert "less than 2 hours" in late["why"] and "take a message" in late["why"]
