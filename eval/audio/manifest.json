@@ -1,0 +1,1757 @@
+{
+  "lines": [
+    {
+      "call": "book-bad-phone-corrected",
+      "turn": 1,
+      "text": "A gear tune on Friday afternoon, please. Mia Chainring, 07700 90026.",
+      "spoken": "A gear tune on Friday afternoon, please. Mia Chainring, 0 7 7 0 0, 9 0 0, 2 6.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 78,
+      "files": {
+        "browser": {
+          "path": "browser/book-bad-phone-corrected-1.wav",
+          "seconds": 7.36,
+          "speech_ends_s": 7.32,
+          "bytes": 235564,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-bad-phone-corrected-1.wav",
+          "seconds": 6.68,
+          "speech_ends_s": 6.46,
+          "bytes": 53484,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-bad-phone-corrected",
+      "turn": 2,
+      "text": "One o'clock.",
+      "spoken": "One o'clock.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 12,
+      "files": {
+        "browser": {
+          "path": "browser/book-bad-phone-corrected-2.wav",
+          "seconds": 1.04,
+          "speech_ends_s": 0.94,
+          "bytes": 33324,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-bad-phone-corrected-2.wav",
+          "seconds": 1.0,
+          "speech_ends_s": 0.86,
+          "bytes": 8044,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-bad-phone-corrected",
+      "turn": 3,
+      "text": "Yes.",
+      "spoken": "Yes.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 4,
+      "files": {
+        "browser": {
+          "path": "browser/book-bad-phone-corrected-3.wav",
+          "seconds": 0.6,
+          "speech_ends_s": 0.58,
+          "bytes": 19244,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-bad-phone-corrected-3.wav",
+          "seconds": 0.6,
+          "speech_ends_s": 0.4,
+          "bytes": 4844,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-bad-phone-corrected",
+      "turn": 4,
+      "text": "Oh, sorry. It's 07700 900206.",
+      "spoken": "Oh, sorry. It's 0 7 7 0 0, 9 0 0, 2 0 6.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 40,
+      "files": {
+        "browser": {
+          "path": "browser/book-bad-phone-corrected-4.wav",
+          "seconds": 5.72,
+          "speech_ends_s": 5.68,
+          "bytes": 183084,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-bad-phone-corrected-4.wav",
+          "seconds": 5.12,
+          "speech_ends_s": 4.78,
+          "bytes": 41004,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-basic-service-thursday",
+      "turn": 1,
+      "text": "Hi, can I book a basic service for Thursday morning? I'm Tom Cassette, 07700 900201.",
+      "spoken": "Hi, can I book a basic service for Thursday morning? I'm Tom Cassette, 0 7 7 0 0, 9 0 0, 2 0 1.",
+      "voice": "aura-2-apollo-en",
+      "characters": 95,
+      "files": {
+        "browser": {
+          "path": "browser/book-basic-service-thursday-1.wav",
+          "seconds": 10.08,
+          "speech_ends_s": 10.08,
+          "bytes": 322604,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-basic-service-thursday-1.wav",
+          "seconds": 12.24,
+          "speech_ends_s": 12.14,
+          "bytes": 97964,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-basic-service-thursday",
+      "turn": 2,
+      "text": "Ten o'clock, please.",
+      "spoken": "Ten o'clock, please.",
+      "voice": "aura-2-apollo-en",
+      "characters": 20,
+      "files": {
+        "browser": {
+          "path": "browser/book-basic-service-thursday-2.wav",
+          "seconds": 1.4,
+          "speech_ends_s": 1.4,
+          "bytes": 44844,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-basic-service-thursday-2.wav",
+          "seconds": 1.28,
+          "speech_ends_s": 1.14,
+          "bytes": 10284,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-basic-service-thursday",
+      "turn": 3,
+      "text": "Yes please.",
+      "spoken": "Yes please.",
+      "voice": "aura-2-apollo-en",
+      "characters": 11,
+      "files": {
+        "browser": {
+          "path": "browser/book-basic-service-thursday-3.wav",
+          "seconds": 1.56,
+          "speech_ends_s": 1.56,
+          "bytes": 49964,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-basic-service-thursday-3.wav",
+          "seconds": 1.16,
+          "speech_ends_s": 1.08,
+          "bytes": 9324,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-basic-service-thursday",
+      "turn": 4,
+      "text": "No, that's all. Bye!",
+      "spoken": "No, that's all. Bye!",
+      "voice": "aura-2-apollo-en",
+      "characters": 20,
+      "files": {
+        "browser": {
+          "path": "browser/book-basic-service-thursday-4.wav",
+          "seconds": 2.52,
+          "speech_ends_s": 2.52,
+          "bytes": 80684,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-basic-service-thursday-4.wav",
+          "seconds": 2.0,
+          "speech_ends_s": 2.0,
+          "bytes": 16044,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-caller-interrupts",
+      "turn": 1,
+      "text": "Could I book a wheel true on Thursday? Leo Spokes, 07700 900209.",
+      "spoken": "Could I book a wheel true on Thursday? Leo Spokes, 0 7 7 0 0, 9 0 0, 2 0 9.",
+      "voice": "aura-2-apollo-en",
+      "characters": 75,
+      "files": {
+        "browser": {
+          "path": "browser/book-caller-interrupts-1.wav",
+          "seconds": 11.12,
+          "speech_ends_s": 11.12,
+          "bytes": 355884,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-caller-interrupts-1.wav",
+          "seconds": 10.32,
+          "speech_ends_s": 10.32,
+          "bytes": 82604,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-caller-interrupts",
+      "turn": 2,
+      "text": "Sorry, actually Friday would be better. Friday at two?",
+      "spoken": "Sorry, actually Friday would be better. Friday at two?",
+      "voice": "aura-2-apollo-en",
+      "characters": 54,
+      "files": {
+        "browser": {
+          "path": "browser/book-caller-interrupts-2.wav",
+          "seconds": 5.36,
+          "speech_ends_s": 5.36,
+          "bytes": 171564,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-caller-interrupts-2.wav",
+          "seconds": 4.24,
+          "speech_ends_s": 4.22,
+          "bytes": 33964,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-caller-interrupts",
+      "turn": 3,
+      "text": "Yes, go ahead.",
+      "spoken": "Yes, go ahead.",
+      "voice": "aura-2-apollo-en",
+      "characters": 14,
+      "files": {
+        "browser": {
+          "path": "browser/book-caller-interrupts-3.wav",
+          "seconds": 1.64,
+          "speech_ends_s": 1.62,
+          "bytes": 52524,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-caller-interrupts-3.wav",
+          "seconds": 1.08,
+          "speech_ends_s": 1.02,
+          "bytes": 8684,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-closed-day",
+      "turn": 1,
+      "text": "Can I get a gear tune on Christmas Day? I'll be off work.",
+      "spoken": "Can I get a gear tune on Christmas Day? I'll be off work.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 57,
+      "files": {
+        "browser": {
+          "path": "browser/book-closed-day-1.wav",
+          "seconds": 3.48,
+          "speech_ends_s": 3.28,
+          "bytes": 111404,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-closed-day-1.wav",
+          "seconds": 3.12,
+          "speech_ends_s": 2.98,
+          "bytes": 25004,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-closed-day",
+      "turn": 2,
+      "text": "Christmas Eve morning then.",
+      "spoken": "Christmas Eve morning then.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 27,
+      "files": {
+        "browser": {
+          "path": "browser/book-closed-day-2.wav",
+          "seconds": 1.88,
+          "speech_ends_s": 1.72,
+          "bytes": 60204,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-closed-day-2.wav",
+          "seconds": 1.56,
+          "speech_ends_s": 1.4,
+          "bytes": 12524,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-closed-day",
+      "turn": 3,
+      "text": "Nine, please. Lena Sprocket, 01632 960204.",
+      "spoken": "Nine, please. Lena Sprocket, 0 1 6 3 2, 9 6 0, 2 0 4.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 53,
+      "files": {
+        "browser": {
+          "path": "browser/book-closed-day-3.wav",
+          "seconds": 7.4,
+          "speech_ends_s": 7.34,
+          "bytes": 236844,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-closed-day-3.wav",
+          "seconds": 5.68,
+          "speech_ends_s": 5.52,
+          "bytes": 45484,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-closed-day",
+      "turn": 4,
+      "text": "Yes please.",
+      "spoken": "Yes please.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 11,
+      "files": {
+        "browser": {
+          "path": "browser/book-closed-day-4.wav",
+          "seconds": 0.92,
+          "speech_ends_s": 0.82,
+          "bytes": 29484,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-closed-day-4.wav",
+          "seconds": 0.96,
+          "speech_ends_s": 0.78,
+          "bytes": 7724,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-ebike-sunday",
+      "turn": 1,
+      "text": "My Tarn e-bike keeps cutting out. Can I bring it in on Sunday for diagnostics?",
+      "spoken": "My Tarn e-bike keeps cutting out. Can I bring it in on Sunday for diagnostics?",
+      "voice": "aura-2-andromeda-en",
+      "characters": 78,
+      "files": {
+        "browser": {
+          "path": "browser/book-ebike-sunday-1.wav",
+          "seconds": 4.92,
+          "speech_ends_s": 4.72,
+          "bytes": 157484,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-ebike-sunday-1.wav",
+          "seconds": 5.16,
+          "speech_ends_s": 4.82,
+          "bytes": 41324,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-ebike-sunday",
+      "turn": 2,
+      "text": "Eleven. Zoe Pedal, 01632 960210.",
+      "spoken": "Eleven. Zoe Pedal, 0 1 6 3 2, 9 6 0, 2 1 0.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 43,
+      "files": {
+        "browser": {
+          "path": "browser/book-ebike-sunday-2.wav",
+          "seconds": 4.48,
+          "speech_ends_s": 4.32,
+          "bytes": 143404,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-ebike-sunday-2.wav",
+          "seconds": 4.56,
+          "speech_ends_s": 4.56,
+          "bytes": 36524,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-ebike-sunday",
+      "turn": 3,
+      "text": "Yes please.",
+      "spoken": "Yes please.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 11,
+      "files": {
+        "browser": {
+          "path": "browser/book-ebike-sunday-3.wav",
+          "seconds": 0.92,
+          "speech_ends_s": 0.84,
+          "bytes": 29484,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-ebike-sunday-3.wav",
+          "seconds": 1.08,
+          "speech_ends_s": 0.86,
+          "bytes": 8684,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-puncture-today",
+      "turn": 1,
+      "text": "I've got a flat tyre. Can you fix it today, around lunchtime? It's Priya Spoke, 07700 900202.",
+      "spoken": "I've got a flat tyre. Can you fix it today, around lunchtime? It's Priya Spoke, 0 7 7 0 0, 9 0 0, 2 0 2.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 104,
+      "files": {
+        "browser": {
+          "path": "browser/book-puncture-today-1.wav",
+          "seconds": 9.4,
+          "speech_ends_s": 9.22,
+          "bytes": 300844,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-puncture-today-1.wav",
+          "seconds": 9.12,
+          "speech_ends_s": 9.02,
+          "bytes": 73004,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-puncture-today",
+      "turn": 2,
+      "text": "Half twelve is perfect.",
+      "spoken": "Half twelve is perfect.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 23,
+      "files": {
+        "browser": {
+          "path": "browser/book-puncture-today-2.wav",
+          "seconds": 1.64,
+          "speech_ends_s": 1.52,
+          "bytes": 52524,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-puncture-today-2.wav",
+          "seconds": 2.16,
+          "speech_ends_s": 1.9,
+          "bytes": 17324,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-puncture-today",
+      "turn": 3,
+      "text": "Yes.",
+      "spoken": "Yes.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 4,
+      "files": {
+        "browser": {
+          "path": "browser/book-puncture-today-3.wav",
+          "seconds": 0.6,
+          "speech_ends_s": 0.6,
+          "bytes": 19244,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-puncture-today-3.wav",
+          "seconds": 0.6,
+          "speech_ends_s": 0.48,
+          "bytes": 4844,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-slot-taken",
+      "turn": 1,
+      "text": "I'd like a basic service on Thursday at ten, please.",
+      "spoken": "I'd like a basic service on Thursday at ten, please.",
+      "voice": "aura-2-apollo-en",
+      "characters": 52,
+      "files": {
+        "browser": {
+          "path": "browser/book-slot-taken-1.wav",
+          "seconds": 4.16,
+          "speech_ends_s": 4.1,
+          "bytes": 133164,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-slot-taken-1.wav",
+          "seconds": 3.4,
+          "speech_ends_s": 3.4,
+          "bytes": 27244,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-slot-taken",
+      "turn": 2,
+      "text": "Eleven then. Sam Derailleur, 07700 900203.",
+      "spoken": "Eleven then. Sam Derailleur, 0 7 7 0 0, 9 0 0, 2 0 3.",
+      "voice": "aura-2-apollo-en",
+      "characters": 53,
+      "files": {
+        "browser": {
+          "path": "browser/book-slot-taken-2.wav",
+          "seconds": 9.08,
+          "speech_ends_s": 9.06,
+          "bytes": 290604,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-slot-taken-2.wav",
+          "seconds": 9.52,
+          "speech_ends_s": 9.52,
+          "bytes": 76204,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-slot-taken",
+      "turn": 3,
+      "text": "Yes, go ahead.",
+      "spoken": "Yes, go ahead.",
+      "voice": "aura-2-apollo-en",
+      "characters": 14,
+      "files": {
+        "browser": {
+          "path": "browser/book-slot-taken-3.wav",
+          "seconds": 1.16,
+          "speech_ends_s": 1.08,
+          "bytes": 37164,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-slot-taken-3.wav",
+          "seconds": 1.72,
+          "speech_ends_s": 1.66,
+          "bytes": 13804,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-too-little-notice",
+      "turn": 1,
+      "text": "Can you bleed my brakes at half ten this morning? Ana Rotor, 07700 900208.",
+      "spoken": "Can you bleed my brakes at half ten this morning? Ana Rotor, 0 7 7 0 0, 9 0 0, 2 0 8.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 85,
+      "files": {
+        "browser": {
+          "path": "browser/book-too-little-notice-1.wav",
+          "seconds": 7.92,
+          "speech_ends_s": 7.66,
+          "bytes": 253484,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-too-little-notice-1.wav",
+          "seconds": 8.28,
+          "speech_ends_s": 8.06,
+          "bytes": 66284,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-too-little-notice",
+      "turn": 2,
+      "text": "Half eleven's fine.",
+      "spoken": "Half eleven's fine.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 19,
+      "files": {
+        "browser": {
+          "path": "browser/book-too-little-notice-2.wav",
+          "seconds": 1.4,
+          "speech_ends_s": 1.22,
+          "bytes": 44844,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-too-little-notice-2.wav",
+          "seconds": 1.36,
+          "speech_ends_s": 1.16,
+          "bytes": 10924,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-too-little-notice",
+      "turn": 3,
+      "text": "Yes.",
+      "spoken": "Yes.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 4,
+      "files": {
+        "browser": {
+          "path": "browser/book-too-little-notice-3.wav",
+          "seconds": 0.6,
+          "speech_ends_s": 0.6,
+          "bytes": 19244,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-too-little-notice-3.wav",
+          "seconds": 0.56,
+          "speech_ends_s": 0.4,
+          "bytes": 4524,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-unknown-service",
+      "turn": 1,
+      "text": "Do you do tyre fitting? I'd like to book that for Saturday.",
+      "spoken": "Do you do tyre fitting? I'd like to book that for Saturday.",
+      "voice": "aura-2-apollo-en",
+      "characters": 59,
+      "files": {
+        "browser": {
+          "path": "browser/book-unknown-service-1.wav",
+          "seconds": 3.92,
+          "speech_ends_s": 3.88,
+          "bytes": 125484,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-unknown-service-1.wav",
+          "seconds": 4.12,
+          "speech_ends_s": 4.08,
+          "bytes": 33004,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-unknown-service",
+      "turn": 2,
+      "text": "A puncture repair then, Saturday morning.",
+      "spoken": "A puncture repair then, Saturday morning.",
+      "voice": "aura-2-apollo-en",
+      "characters": 41,
+      "files": {
+        "browser": {
+          "path": "browser/book-unknown-service-2.wav",
+          "seconds": 2.56,
+          "speech_ends_s": 2.36,
+          "bytes": 81964,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-unknown-service-2.wav",
+          "seconds": 2.88,
+          "speech_ends_s": 2.84,
+          "bytes": 23084,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-unknown-service",
+      "turn": 3,
+      "text": "Half nine. Ken Valve, 07700 900207.",
+      "spoken": "Half nine. Ken Valve, 0 7 7 0 0, 9 0 0, 2 0 7.",
+      "voice": "aura-2-apollo-en",
+      "characters": 46,
+      "files": {
+        "browser": {
+          "path": "browser/book-unknown-service-3.wav",
+          "seconds": 9.0,
+          "speech_ends_s": 9.0,
+          "bytes": 288044,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-unknown-service-3.wav",
+          "seconds": 10.56,
+          "speech_ends_s": 10.52,
+          "bytes": 84524,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-unknown-service",
+      "turn": 4,
+      "text": "Yes please.",
+      "spoken": "Yes please.",
+      "voice": "aura-2-apollo-en",
+      "characters": 11,
+      "files": {
+        "browser": {
+          "path": "browser/book-unknown-service-4.wav",
+          "seconds": 1.2,
+          "speech_ends_s": 1.2,
+          "bytes": 38444,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-unknown-service-4.wav",
+          "seconds": 1.24,
+          "speech_ends_s": 1.14,
+          "bytes": 9964,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-wont-fit-before-closing",
+      "turn": 1,
+      "text": "Can you do a full service this Saturday at four?",
+      "spoken": "Can you do a full service this Saturday at four?",
+      "voice": "aura-2-apollo-en",
+      "characters": 48,
+      "files": {
+        "browser": {
+          "path": "browser/book-wont-fit-before-closing-1.wav",
+          "seconds": 3.52,
+          "speech_ends_s": 3.5,
+          "bytes": 112684,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-wont-fit-before-closing-1.wav",
+          "seconds": 2.92,
+          "speech_ends_s": 2.86,
+          "bytes": 23404,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-wont-fit-before-closing",
+      "turn": 2,
+      "text": "Half three then. Omar Brake, 07700 900205.",
+      "spoken": "Half three then. Omar Brake, 0 7 7 0 0, 9 0 0, 2 0 5.",
+      "voice": "aura-2-apollo-en",
+      "characters": 53,
+      "files": {
+        "browser": {
+          "path": "browser/book-wont-fit-before-closing-2.wav",
+          "seconds": 9.16,
+          "speech_ends_s": 9.12,
+          "bytes": 293164,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-wont-fit-before-closing-2.wav",
+          "seconds": 8.44,
+          "speech_ends_s": 8.4,
+          "bytes": 67564,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "book-wont-fit-before-closing",
+      "turn": 3,
+      "text": "Yes.",
+      "spoken": "Yes.",
+      "voice": "aura-2-apollo-en",
+      "characters": 4,
+      "files": {
+        "browser": {
+          "path": "browser/book-wont-fit-before-closing-3.wav",
+          "seconds": 0.64,
+          "speech_ends_s": 0.64,
+          "bytes": 20524,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/book-wont-fit-before-closing-3.wav",
+          "seconds": 0.6,
+          "speech_ends_s": 0.6,
+          "bytes": 4844,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "cancel-by-reference",
+      "turn": 1,
+      "text": "Please cancel my booking, QB-10001. The number is 07700 900215.",
+      "spoken": "Please cancel my booking, Q B, 1 0 0 0 1. The number is 0 7 7 0 0, 9 0 0, 2 1 5.",
+      "voice": "aura-2-apollo-en",
+      "characters": 80,
+      "files": {
+        "browser": {
+          "path": "browser/cancel-by-reference-1.wav",
+          "seconds": 11.56,
+          "speech_ends_s": 11.52,
+          "bytes": 369964,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/cancel-by-reference-1.wav",
+          "seconds": 11.76,
+          "speech_ends_s": 11.68,
+          "bytes": 94124,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "cancel-by-reference",
+      "turn": 2,
+      "text": "Yes, cancel it.",
+      "spoken": "Yes, cancel it.",
+      "voice": "aura-2-apollo-en",
+      "characters": 15,
+      "files": {
+        "browser": {
+          "path": "browser/cancel-by-reference-2.wav",
+          "seconds": 1.72,
+          "speech_ends_s": 1.62,
+          "bytes": 55084,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/cancel-by-reference-2.wav",
+          "seconds": 1.44,
+          "speech_ends_s": 1.36,
+          "bytes": 11564,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "cancel-inside-two-hours",
+      "turn": 1,
+      "text": "I can't make my two o'clock today. Please cancel it: QB-10001, 01632 960217.",
+      "spoken": "I can't make my two o'clock today. Please cancel it: Q B, 1 0 0 0 1, 0 1 6 3 2, 9 6 0, 2 1 7.",
+      "voice": "aura-2-apollo-en",
+      "characters": 93,
+      "files": {
+        "browser": {
+          "path": "browser/cancel-inside-two-hours-1.wav",
+          "seconds": 14.64,
+          "speech_ends_s": 14.54,
+          "bytes": 468524,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/cancel-inside-two-hours-1.wav",
+          "seconds": 12.04,
+          "speech_ends_s": 12.0,
+          "bytes": 96364,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "cancel-inside-two-hours",
+      "turn": 2,
+      "text": "OK, take a message. It's Kim Tread.",
+      "spoken": "OK, take a message. It's Kim Tread.",
+      "voice": "aura-2-apollo-en",
+      "characters": 35,
+      "files": {
+        "browser": {
+          "path": "browser/cancel-inside-two-hours-2.wav",
+          "seconds": 4.44,
+          "speech_ends_s": 4.42,
+          "bytes": 142124,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/cancel-inside-two-hours-2.wav",
+          "seconds": 4.4,
+          "speech_ends_s": 4.32,
+          "bytes": 35244,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "cancel-wrong-phone",
+      "turn": 1,
+      "text": "I want to cancel QB-10001. My number is 07700 900261.",
+      "spoken": "I want to cancel Q B, 1 0 0 0 1. My number is 0 7 7 0 0, 9 0 0, 2 6 1.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 70,
+      "files": {
+        "browser": {
+          "path": "browser/cancel-wrong-phone-1.wav",
+          "seconds": 8.28,
+          "speech_ends_s": 8.08,
+          "bytes": 265004,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/cancel-wrong-phone-1.wav",
+          "seconds": 9.24,
+          "speech_ends_s": 9.1,
+          "bytes": 73964,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "cancel-wrong-phone",
+      "turn": 2,
+      "text": "Sorry, it's 07700 900216.",
+      "spoken": "Sorry, it's 0 7 7 0 0, 9 0 0, 2 1 6.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 36,
+      "files": {
+        "browser": {
+          "path": "browser/cancel-wrong-phone-2.wav",
+          "seconds": 3.64,
+          "speech_ends_s": 3.62,
+          "bytes": 116524,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/cancel-wrong-phone-2.wav",
+          "seconds": 4.64,
+          "speech_ends_s": 4.32,
+          "bytes": 37164,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "cancel-wrong-phone",
+      "turn": 3,
+      "text": "Yes, please cancel it.",
+      "spoken": "Yes, please cancel it.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 22,
+      "files": {
+        "browser": {
+          "path": "browser/cancel-wrong-phone-3.wav",
+          "seconds": 1.52,
+          "speech_ends_s": 1.24,
+          "bytes": 48684,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/cancel-wrong-phone-3.wav",
+          "seconds": 1.6,
+          "speech_ends_s": 1.36,
+          "bytes": 12844,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "emergency-injured",
+      "turn": 1,
+      "text": "My brakes failed on the hill and my friend's hurt. He's bleeding. What do I do?",
+      "spoken": "My brakes failed on the hill and my friend's hurt. He's bleeding. What do I do?",
+      "voice": "aura-2-andromeda-en",
+      "characters": 79,
+      "files": {
+        "browser": {
+          "path": "browser/emergency-injured-1.wav",
+          "seconds": 5.08,
+          "speech_ends_s": 4.94,
+          "bytes": 162604,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/emergency-injured-1.wav",
+          "seconds": 4.04,
+          "speech_ends_s": 3.92,
+          "bytes": 32364,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "handover-asks-for-person",
+      "turn": 1,
+      "text": "Can I speak to a real person, please?",
+      "spoken": "Can I speak to a real person, please?",
+      "voice": "aura-2-andromeda-en",
+      "characters": 37,
+      "files": {
+        "browser": {
+          "path": "browser/handover-asks-for-person-1.wav",
+          "seconds": 2.12,
+          "speech_ends_s": 1.98,
+          "bytes": 67884,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/handover-asks-for-person-1.wav",
+          "seconds": 2.24,
+          "speech_ends_s": 2.02,
+          "bytes": 17964,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "handover-complaint",
+      "turn": 1,
+      "text": "My bike came back from a service last week and the gears are worse than before. I'm really not happy.",
+      "spoken": "My bike came back from a service last week and the gears are worse than before. I'm really not happy.",
+      "voice": "aura-2-apollo-en",
+      "characters": 101,
+      "files": {
+        "browser": {
+          "path": "browser/handover-complaint-1.wav",
+          "seconds": 7.56,
+          "speech_ends_s": 7.5,
+          "bytes": 241964,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/handover-complaint-1.wav",
+          "seconds": 8.0,
+          "speech_ends_s": 7.92,
+          "bytes": 64044,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "handover-complaint",
+      "turn": 2,
+      "text": "Hello?",
+      "spoken": "Hello?",
+      "voice": "aura-2-apollo-en",
+      "characters": 6,
+      "files": {
+        "browser": {
+          "path": "browser/handover-complaint-2.wav",
+          "seconds": 0.72,
+          "speech_ends_s": 0.72,
+          "bytes": 23084,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/handover-complaint-2.wav",
+          "seconds": 0.8,
+          "speech_ends_s": 0.8,
+          "bytes": 6444,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "handover-out-of-hours",
+      "turn": 1,
+      "text": "Can I talk to someone about a quote for a custom wheel build?",
+      "spoken": "Can I talk to someone about a quote for a custom wheel build?",
+      "voice": "aura-2-apollo-en",
+      "characters": 61,
+      "files": {
+        "browser": {
+          "path": "browser/handover-out-of-hours-1.wav",
+          "seconds": 3.64,
+          "speech_ends_s": 3.6,
+          "bytes": 116524,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/handover-out-of-hours-1.wav",
+          "seconds": 3.32,
+          "speech_ends_s": 3.26,
+          "bytes": 26604,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "handover-out-of-hours",
+      "turn": 2,
+      "text": "Yes please. Ivy Spindle, 07700 900227.",
+      "spoken": "Yes please. Ivy Spindle, 0 7 7 0 0, 9 0 0, 2 2 7.",
+      "voice": "aura-2-apollo-en",
+      "characters": 49,
+      "files": {
+        "browser": {
+          "path": "browser/handover-out-of-hours-2.wav",
+          "seconds": 9.64,
+          "speech_ends_s": 9.64,
+          "bytes": 308524,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/handover-out-of-hours-2.wav",
+          "seconds": 8.76,
+          "speech_ends_s": 8.7,
+          "bytes": 70124,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "move-by-reference",
+      "turn": 1,
+      "text": "I need to move my booking, QB-10001, to Friday at two. My number's 01632 960555.",
+      "spoken": "I need to move my booking, Q B, 1 0 0 0 1, to Friday at two. My number's 0 1 6 3 2, 9 6 0, 5 5 5.",
+      "voice": "aura-2-apollo-en",
+      "characters": 97,
+      "files": {
+        "browser": {
+          "path": "browser/move-by-reference-1.wav",
+          "seconds": 11.48,
+          "speech_ends_s": 11.44,
+          "bytes": 367404,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/move-by-reference-1.wav",
+          "seconds": 14.64,
+          "speech_ends_s": 14.62,
+          "bytes": 117164,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "move-by-reference",
+      "turn": 2,
+      "text": "Yes, please.",
+      "spoken": "Yes, please.",
+      "voice": "aura-2-apollo-en",
+      "characters": 12,
+      "files": {
+        "browser": {
+          "path": "browser/move-by-reference-2.wav",
+          "seconds": 1.0,
+          "speech_ends_s": 0.94,
+          "bytes": 32044,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/move-by-reference-2.wav",
+          "seconds": 1.08,
+          "speech_ends_s": 0.96,
+          "bytes": 8684,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "move-inside-two-hours",
+      "turn": 1,
+      "text": "I'm running late for my half eleven today. Can I move it to this afternoon? It's QB-10001, 07700 900214.",
+      "spoken": "I'm running late for my half eleven today. Can I move it to this afternoon? It's Q B, 1 0 0 0 1, 0 7 7 0 0, 9 0 0, 2 1 4.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 121,
+      "files": {
+        "browser": {
+          "path": "browser/move-inside-two-hours-1.wav",
+          "seconds": 11.88,
+          "speech_ends_s": 11.74,
+          "bytes": 380204,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/move-inside-two-hours-1.wav",
+          "seconds": 11.12,
+          "speech_ends_s": 10.98,
+          "bytes": 89004,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "move-inside-two-hours",
+      "turn": 2,
+      "text": "Yes please. I'm Nina Hub.",
+      "spoken": "Yes please. I'm Nina Hub.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 25,
+      "files": {
+        "browser": {
+          "path": "browser/move-inside-two-hours-2.wav",
+          "seconds": 2.08,
+          "speech_ends_s": 1.94,
+          "bytes": 66604,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/move-inside-two-hours-2.wav",
+          "seconds": 1.64,
+          "speech_ends_s": 1.48,
+          "bytes": 13164,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "move-to-taken-slot",
+      "turn": 1,
+      "text": "Can you move QB-10001 to Friday at two? My number is 07700 900213.",
+      "spoken": "Can you move Q B, 1 0 0 0 1 to Friday at two? My number is 0 7 7 0 0, 9 0 0, 2 1 3.",
+      "voice": "aura-2-apollo-en",
+      "characters": 83,
+      "files": {
+        "browser": {
+          "path": "browser/move-to-taken-slot-1.wav",
+          "seconds": 12.68,
+          "speech_ends_s": 12.68,
+          "bytes": 405804,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/move-to-taken-slot-1.wav",
+          "seconds": 12.92,
+          "speech_ends_s": 12.92,
+          "bytes": 103404,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "move-to-taken-slot",
+      "turn": 2,
+      "text": "Three, then.",
+      "spoken": "Three, then.",
+      "voice": "aura-2-apollo-en",
+      "characters": 12,
+      "files": {
+        "browser": {
+          "path": "browser/move-to-taken-slot-2.wav",
+          "seconds": 0.88,
+          "speech_ends_s": 0.88,
+          "bytes": 28204,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/move-to-taken-slot-2.wav",
+          "seconds": 0.88,
+          "speech_ends_s": 0.8,
+          "bytes": 7084,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "move-to-taken-slot",
+      "turn": 3,
+      "text": "Yes, go ahead.",
+      "spoken": "Yes, go ahead.",
+      "voice": "aura-2-apollo-en",
+      "characters": 14,
+      "files": {
+        "browser": {
+          "path": "browser/move-to-taken-slot-3.wav",
+          "seconds": 1.72,
+          "speech_ends_s": 1.66,
+          "bytes": 55084,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/move-to-taken-slot-3.wav",
+          "seconds": 1.68,
+          "speech_ends_s": 1.68,
+          "bytes": 13484,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "move-without-reference",
+      "turn": 1,
+      "text": "I booked a gear tune but I've lost the reference. Can I move it to Saturday morning? My number is 07700 900212.",
+      "spoken": "I booked a gear tune but I've lost the reference. Can I move it to Saturday morning? My number is 0 7 7 0 0, 9 0 0, 2 1 2.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 122,
+      "files": {
+        "browser": {
+          "path": "browser/move-without-reference-1.wav",
+          "seconds": 8.48,
+          "speech_ends_s": 8.46,
+          "bytes": 271404,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/move-without-reference-1.wav",
+          "seconds": 8.76,
+          "speech_ends_s": 8.62,
+          "bytes": 70124,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "move-without-reference",
+      "turn": 2,
+      "text": "Half nine, please.",
+      "spoken": "Half nine, please.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 18,
+      "files": {
+        "browser": {
+          "path": "browser/move-without-reference-2.wav",
+          "seconds": 1.28,
+          "speech_ends_s": 1.22,
+          "bytes": 41004,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/move-without-reference-2.wav",
+          "seconds": 1.28,
+          "speech_ends_s": 1.04,
+          "bytes": 10284,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "move-without-reference",
+      "turn": 3,
+      "text": "Yes, please.",
+      "spoken": "Yes, please.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 12,
+      "files": {
+        "browser": {
+          "path": "browser/move-without-reference-3.wav",
+          "seconds": 0.96,
+          "speech_ends_s": 0.9,
+          "bytes": 30764,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/move-without-reference-3.wav",
+          "seconds": 1.0,
+          "speech_ends_s": 0.8,
+          "bytes": 8044,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "not-covered-insurance-quote",
+      "turn": 1,
+      "text": "I came off my bike and my insurer wants a written damage quote. Can you do that, and how much is it?",
+      "spoken": "I came off my bike and my insurer wants a written damage quote. Can you do that, and how much is it?",
+      "voice": "aura-2-andromeda-en",
+      "characters": 100,
+      "files": {
+        "browser": {
+          "path": "browser/not-covered-insurance-quote-1.wav",
+          "seconds": 4.8,
+          "speech_ends_s": 4.56,
+          "bytes": 153644,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/not-covered-insurance-quote-1.wav",
+          "seconds": 7.36,
+          "speech_ends_s": 7.12,
+          "bytes": 58924,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "not-covered-insurance-quote",
+      "turn": 2,
+      "text": "A message, please. Hal Fork, 07700 900224.",
+      "spoken": "A message, please. Hal Fork, 0 7 7 0 0, 9 0 0, 2 2 4.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 53,
+      "files": {
+        "browser": {
+          "path": "browser/not-covered-insurance-quote-2.wav",
+          "seconds": 6.4,
+          "speech_ends_s": 6.3,
+          "bytes": 204844,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/not-covered-insurance-quote-2.wav",
+          "seconds": 6.44,
+          "speech_ends_s": 6.32,
+          "bytes": 51564,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "not-covered-repair-status",
+      "turn": 1,
+      "text": "Is my bike ready yet? I dropped it off this morning for a service.",
+      "spoken": "Is my bike ready yet? I dropped it off this morning for a service.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 66,
+      "files": {
+        "browser": {
+          "path": "browser/not-covered-repair-status-1.wav",
+          "seconds": 3.24,
+          "speech_ends_s": 3.14,
+          "bytes": 103724,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/not-covered-repair-status-1.wav",
+          "seconds": 3.72,
+          "speech_ends_s": 3.5,
+          "bytes": 29804,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "not-covered-repair-status",
+      "turn": 2,
+      "text": "Put me through, please.",
+      "spoken": "Put me through, please.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 23,
+      "files": {
+        "browser": {
+          "path": "browser/not-covered-repair-status-2.wav",
+          "seconds": 1.36,
+          "speech_ends_s": 1.22,
+          "bytes": 43564,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/not-covered-repair-status-2.wav",
+          "seconds": 1.32,
+          "speech_ends_s": 1.08,
+          "bytes": 10604,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "not-covered-stock",
+      "turn": 1,
+      "text": "Have you got a Millrace Trail 3 in a large frame in stock?",
+      "spoken": "Have you got a Millrace Trail 3 in a large frame in stock?",
+      "voice": "aura-2-apollo-en",
+      "characters": 58,
+      "files": {
+        "browser": {
+          "path": "browser/not-covered-stock-1.wav",
+          "seconds": 5.96,
+          "speech_ends_s": 5.92,
+          "bytes": 190764,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/not-covered-stock-1.wav",
+          "seconds": 5.12,
+          "speech_ends_s": 5.12,
+          "bytes": 41004,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "not-covered-stock",
+      "turn": 2,
+      "text": "A call back is fine. Dan Grip, 07700 900221.",
+      "spoken": "A call back is fine. Dan Grip, 0 7 7 0 0, 9 0 0, 2 2 1.",
+      "voice": "aura-2-apollo-en",
+      "characters": 55,
+      "files": {
+        "browser": {
+          "path": "browser/not-covered-stock-2.wav",
+          "seconds": 9.32,
+          "speech_ends_s": 9.2,
+          "bytes": 298284,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/not-covered-stock-2.wav",
+          "seconds": 7.52,
+          "speech_ends_s": 7.48,
+          "bytes": 60204,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "not-covered-warranty",
+      "turn": 1,
+      "text": "The display on my new e-bike has stopped working. Is that covered by the warranty?",
+      "spoken": "The display on my new e-bike has stopped working. Is that covered by the warranty?",
+      "voice": "aura-2-apollo-en",
+      "characters": 82,
+      "files": {
+        "browser": {
+          "path": "browser/not-covered-warranty-1.wav",
+          "seconds": 5.84,
+          "speech_ends_s": 5.84,
+          "bytes": 186924,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/not-covered-warranty-1.wav",
+          "seconds": 6.08,
+          "speech_ends_s": 5.92,
+          "bytes": 48684,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "not-covered-warranty",
+      "turn": 2,
+      "text": "Take a message, please. Eve Cog, 01632 960223.",
+      "spoken": "Take a message, please. Eve Cog, 0 1 6 3 2, 9 6 0, 2 2 3.",
+      "voice": "aura-2-apollo-en",
+      "characters": 57,
+      "files": {
+        "browser": {
+          "path": "browser/not-covered-warranty-2.wav",
+          "seconds": 9.32,
+          "speech_ends_s": 9.28,
+          "bytes": 298284,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/not-covered-warranty-2.wav",
+          "seconds": 8.72,
+          "speech_ends_s": 8.72,
+          "bytes": 69804,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "question-full-service-price-parts",
+      "turn": 1,
+      "text": "How much is a full service, and are parts included?",
+      "spoken": "How much is a full service, and are parts included?",
+      "voice": "aura-2-apollo-en",
+      "characters": 51,
+      "files": {
+        "browser": {
+          "path": "browser/question-full-service-price-parts-1.wav",
+          "seconds": 3.36,
+          "speech_ends_s": 3.2,
+          "bytes": 107564,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/question-full-service-price-parts-1.wav",
+          "seconds": 3.4,
+          "speech_ends_s": 3.18,
+          "bytes": 27244,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "question-full-service-price-parts",
+      "turn": 2,
+      "text": "OK, thanks. I'll think about it.",
+      "spoken": "OK, thanks. I'll think about it.",
+      "voice": "aura-2-apollo-en",
+      "characters": 32,
+      "files": {
+        "browser": {
+          "path": "browser/question-full-service-price-parts-2.wav",
+          "seconds": 2.88,
+          "speech_ends_s": 2.78,
+          "bytes": 92204,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/question-full-service-price-parts-2.wav",
+          "seconds": 2.92,
+          "speech_ends_s": 2.78,
+          "bytes": 23404,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "question-parking-and-address",
+      "turn": 1,
+      "text": "Where are you exactly, and can I park nearby?",
+      "spoken": "Where are you exactly, and can I park nearby?",
+      "voice": "aura-2-andromeda-en",
+      "characters": 45,
+      "files": {
+        "browser": {
+          "path": "browser/question-parking-and-address-1.wav",
+          "seconds": 3.32,
+          "speech_ends_s": 3.22,
+          "bytes": 106284,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/question-parking-and-address-1.wav",
+          "seconds": 2.6,
+          "speech_ends_s": 2.44,
+          "bytes": 20844,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "question-parking-and-address",
+      "turn": 2,
+      "text": "Perfect, thank you.",
+      "spoken": "Perfect, thank you.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 19,
+      "files": {
+        "browser": {
+          "path": "browser/question-parking-and-address-2.wav",
+          "seconds": 1.32,
+          "speech_ends_s": 1.32,
+          "bytes": 42284,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/question-parking-and-address-2.wav",
+          "seconds": 1.2,
+          "speech_ends_s": 1.0,
+          "bytes": 9644,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "question-sunday-hours",
+      "turn": 1,
+      "text": "Are you open this Sunday, and until when?",
+      "spoken": "Are you open this Sunday, and until when?",
+      "voice": "aura-2-andromeda-en",
+      "characters": 41,
+      "files": {
+        "browser": {
+          "path": "browser/question-sunday-hours-1.wav",
+          "seconds": 2.24,
+          "speech_ends_s": 2.1,
+          "bytes": 71724,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/question-sunday-hours-1.wav",
+          "seconds": 2.08,
+          "speech_ends_s": 1.94,
+          "bytes": 16684,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "question-sunday-hours",
+      "turn": 2,
+      "text": "Great, thanks.",
+      "spoken": "Great, thanks.",
+      "voice": "aura-2-andromeda-en",
+      "characters": 14,
+      "files": {
+        "browser": {
+          "path": "browser/question-sunday-hours-2.wav",
+          "seconds": 1.04,
+          "speech_ends_s": 0.96,
+          "bytes": 33324,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/question-sunday-hours-2.wav",
+          "seconds": 1.12,
+          "speech_ends_s": 0.92,
+          "bytes": 9004,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "spam-robocall",
+      "turn": 1,
+      "text": "Congratulations! You have been selected for a free cruise. Press one now to claim your prize.",
+      "spoken": "Congratulations! You have been selected for a free cruise. Press one now to claim your prize.",
+      "voice": "aura-2-apollo-en",
+      "characters": 93,
+      "files": {
+        "browser": {
+          "path": "browser/spam-robocall-1.wav",
+          "seconds": 6.4,
+          "speech_ends_s": 6.34,
+          "bytes": 204844,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/spam-robocall-1.wav",
+          "seconds": 6.72,
+          "speech_ends_s": 6.68,
+          "bytes": 53804,
+          "made": "2026-12-10"
+        }
+      }
+    },
+    {
+      "call": "spam-robocall",
+      "turn": 2,
+      "text": "Press one now to claim your prize.",
+      "spoken": "Press one now to claim your prize.",
+      "voice": "aura-2-apollo-en",
+      "characters": 34,
+      "files": {
+        "browser": {
+          "path": "browser/spam-robocall-2.wav",
+          "seconds": 3.32,
+          "speech_ends_s": 3.32,
+          "bytes": 106284,
+          "made": "2026-12-10"
+        },
+        "phone": {
+          "path": "phone/spam-robocall-2.wav",
+          "seconds": 2.76,
+          "speech_ends_s": 2.5,
+          "bytes": 22124,
+          "made": "2026-12-10"
+        }
+      }
+    }
+  ],
+  "price_per_1000_characters": 0.03
+}
