@@ -1,0 +1,45 @@
+{
+  "script": "not-covered-stock",
+  "recorded": "2026-12-10",
+  "format": {
+    "encoding": "linear16",
+    "sample_rate": 16000
+  },
+  "settings": {
+    "model": "claude-haiku-5-5",
+    "effort": "low",
+    "thinking": "adaptive",
+    "max_tokens": 2048,
+    "stt_model": "nova-3",
+    "tts_voice": "aura-2-thalia-en",
+    "endpointing_ms": 300,
+    "utterance_end_ms": 1000,
+    "silence_seconds": 8.0
+  },
+  "caller": {
+    "audio_bytes": 1827200,
+    "lines": [
+      {
+        "turn": 1,
+        "at_bytes": 234240
+      },
+      {
+        "turn": 2,
+        "at_bytes": 997760
+      }
+    ]
+  },
+  "outcome": "message",
+  "passed": true,
+  "heard": [
+    "Have you got a mill race Trail three in a large frame in stock?",
+    "A callback is fine. Dan Grip. 07700. 900221."
+  ],
+  "said_to_the_model": [
+    "Have you got a mill race Trail three in a large frame in stock?",
+    "A callback is fine. Dan Grip. 07700. 900221."
+  ],
+  "barge_ins": 0,
+  "silence_prompts": 0,
+  "unmetered_model_calls": 0
+}
