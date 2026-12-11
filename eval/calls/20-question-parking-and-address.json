@@ -4,6 +4,9 @@
   "description": "Where the shop is and whether there's parking.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "wants": "to know where the shop is and whether they can park nearby; nothing else"
+  },
   "turns": [
     {
       "caller": "Where are you exactly, and can I park nearby?",

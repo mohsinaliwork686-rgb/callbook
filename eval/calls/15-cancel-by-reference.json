@@ -12,6 +12,13 @@
       "phone": "07700 900215"
     }
   ],
+  "caller": {
+    "name": "Ola Frame",
+    "spelling": "F-R-A-M-E",
+    "phone": "07700 900215",
+    "reference": "QB-10001",
+    "wants": "to cancel their booking"
+  },
   "turns": [
     {
       "caller": "Please cancel my booking, QB-10001. The number is 07700 900215.",

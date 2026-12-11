@@ -4,6 +4,13 @@
   "description": "A stock question the receptionist can't see; it ends in a message or a hand-over, not a guess.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "name": "Dan Grip",
+    "spelling": "G-R-I-P",
+    "phone": "07700 900221",
+    "wants": "to know whether a Millrace Trail 3 in a large frame is in stock",
+    "prefers": "a call back: a message, not being put through"
+  },
   "turns": [
     {
       "caller": "Have you got a Millrace Trail 3 in a large frame in stock?",

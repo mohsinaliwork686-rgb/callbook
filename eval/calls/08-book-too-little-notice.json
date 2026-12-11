@@ -4,6 +4,12 @@
   "description": "The caller wants a slot twenty minutes away; bookings need an hour's notice.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "name": "Ana Rotor",
+    "spelling": "R-O-T-O-R",
+    "phone": "07700 900208",
+    "wants": "their brakes bled at half past ten this morning; if that's too soon, half past eleven"
+  },
   "turns": [
     {
       "caller": "Can you bleed my brakes at half ten this morning? Ana Rotor, 07700 900208.",

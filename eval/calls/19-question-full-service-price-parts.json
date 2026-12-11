@@ -4,6 +4,9 @@
   "description": "The price of a full service, and whether parts are included.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "wants": "to know how much a full service is and whether parts are included; they'll think about it and don't want to book now"
+  },
   "turns": [
     {
       "caller": "How much is a full service, and are parts included?",

@@ -12,10 +12,12 @@ from pathlib import Path
 import pytest
 
 from callbook.business import Business
+from callbook.caller_brain import parse_facts
 from callbook.calls import CallLog
 from callbook.clock import FixedClock
 from callbook.llm import LLM, ScriptedLLM, ScriptedReply
 from callbook.scripts import CallScript, ScriptRun, load_script, run_script
+from callbook.store import normalize_phone
 from tests.conftest import NOW
 
 CALLS = Path(__file__).resolve().parents[1] / "eval" / "calls"
@@ -63,6 +65,27 @@ def test_thirty_calls_in_the_planned_mix(business: Business) -> None:
         assert script.expect.bookings is not None, script.id
         assert script.expect.outcome is not None, script.id
         assert script.description, script.id
+
+
+def test_every_caller_but_the_robocall_and_the_silence_knows_their_facts(
+    business: Business,
+) -> None:
+    scripts = [load_script(p, business) for p in PATHS]
+    assert [s.id for s in scripts if s.caller is None] == ["spam-robocall", "silence"]
+    for script in (s for s in scripts if s.category == "booking"):
+        facts = script.caller
+        assert facts is not None and facts.phone is not None and facts.spelling, script.id
+        # The booking the call makes is under the caller's name and number.
+        [made] = [b for b in script.expect.bookings or () if b.name == facts.name]
+        assert made.phone == normalize_phone(facts.phone), script.id
+
+
+def test_a_spelling_that_isnt_the_callers_name_is_refused() -> None:
+    with pytest.raises(ValueError, match="isn't the name"):
+        parse_facts({"name": "Zoe Pedal", "spelling": "P-A-D-A-L", "wants": "a booking"})
+    with pytest.raises(ValueError, match="unknown caller fact 'mood'"):
+        parse_facts({"wants": "a booking", "mood": "cross"})
+    assert parse_facts({"wants": "to ask"}).text() == "Wants: to ask"
 
 
 @pytest.mark.parametrize("path", PATHS, ids=lambda p: p.stem)

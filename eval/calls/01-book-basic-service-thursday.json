@@ -4,6 +4,12 @@
   "description": "A basic service on Thursday morning, with the name and number given up front.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "name": "Tom Cassette",
+    "spelling": "C-A-S-S-E-T-T-E",
+    "phone": "07700 900201",
+    "wants": "a basic service on Thursday morning, at ten o'clock"
+  },
   "turns": [
     {
       "caller": "Hi, can I book a basic service for Thursday morning? I'm Tom Cassette, 07700 900201.",

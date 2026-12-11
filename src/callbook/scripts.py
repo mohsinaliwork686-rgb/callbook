@@ -12,7 +12,11 @@ Two kinds of caller line need no words: an empty line is a silence (the receptio
 means the caller talks over that turn's reply once they have heard that many words of it, which
 goes through the same `interrupted()` path as barge-in in a voice call. An expected outcome can be
 a list when more than one is right: a question the notes don't cover may end in a message or a
-hand-over."""
+hand-over.
+
+A script can also say what the caller knows (`caller`, caller_brain.py): their name, its
+spelling, number, reference, bike, what they want and what they'd prefer. A model playing the
+caller answers from these when the receptionist asks something the next line doesn't answer."""
 
 from __future__ import annotations
 
@@ -28,6 +32,7 @@ from typing import Any, Protocol
 
 from callbook.brain import Conversation, Event, Say, TurnEnded
 from callbook.business import Business
+from callbook.caller_brain import CallerFacts, parse_facts
 from callbook.calls import CallLog
 from callbook.clock import FixedClock
 from callbook.llm import LLM, ScriptedLLM, ScriptedReply, ToolCall
@@ -84,6 +89,7 @@ class CallScript:
     turns: tuple[ScriptTurn, ...]
     expect: Expectation
     category: str = ""
+    caller: CallerFacts | None = None  # what the caller knows; none for a robocall or silence
 
     def fake_llm(self, **kw: Any) -> ScriptedLLM:
         """The scripted model: every turn's replies, in order."""
@@ -178,6 +184,7 @@ def parse_script(data: dict[str, Any], business: Business, *, source: str) -> Ca
             turns=turns,
             expect=expect,
             category=str(data.get("category", "")),
+            caller=None if data.get("caller") is None else parse_facts(data["caller"]),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise ScriptError(f"{source}: {exc!r}") from exc

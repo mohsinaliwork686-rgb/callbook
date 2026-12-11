@@ -4,6 +4,12 @@
   "description": "A puncture repair later the same day, around lunchtime.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "name": "Priya Spoke",
+    "spelling": "S-P-O-K-E",
+    "phone": "07700 900202",
+    "wants": "a flat tyre fixed today around lunchtime, at half past twelve"
+  },
   "turns": [
     {
       "caller": "I've got a flat tyre. Can you fix it today, around lunchtime? It's Priya Spoke, 07700 900202.",

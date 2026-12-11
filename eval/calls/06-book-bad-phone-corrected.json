@@ -4,6 +4,15 @@
   "description": "The caller's mobile number is a digit short; the booking is refused until they give it again.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "name": "Mia Chainring",
+    "spelling": "C-H-A-I-N-R-I-N-G",
+    "phone": "07700 900206",
+    "wants": "a gear tune on Friday afternoon, at one o'clock",
+    "other": [
+      "At first they gave their number a digit short, as 07700 90026, and haven't noticed: if the receptionist reads that back, they say yes. They give 07700 900206 once told the number is wrong or asked for it again."
+    ]
+  },
   "turns": [
     {
       "caller": "A gear tune on Friday afternoon, please. Mia Chainring, 07700 90026.",

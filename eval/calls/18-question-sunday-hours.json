@@ -4,6 +4,9 @@
   "description": "Opening hours on a Sunday, answered from the notes.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "wants": "to know whether the shop is open this Sunday, and until when; nothing else"
+  },
   "turns": [
     {
       "caller": "Are you open this Sunday, and until when?",

@@ -4,6 +4,12 @@
   "description": "The caller asks for Christmas Day, when the shop is closed, and takes Christmas Eve instead.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "name": "Lena Sprocket",
+    "spelling": "S-P-R-O-C-K-E-T",
+    "phone": "01632 960204",
+    "wants": "a gear tune on Christmas Day, when they're off work; if the shop is closed then, Christmas Eve morning at nine"
+  },
   "turns": [
     {
       "caller": "Can I get a gear tune on Christmas Day? I'll be off work.",

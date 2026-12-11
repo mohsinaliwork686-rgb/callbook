@@ -4,6 +4,10 @@
   "description": "The caller asks for a real person straight away.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "wants": "to speak to a real person straight away",
+    "prefers": "to be put through to a person"
+  },
   "turns": [
     {
       "caller": "Can I speak to a real person, please?",

@@ -4,6 +4,12 @@
   "description": "A full service late on Saturday afternoon won't finish by closing time; the latest start is offered.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "name": "Omar Brake",
+    "spelling": "B-R-A-K-E",
+    "phone": "07700 900205",
+    "wants": "a full service this Saturday at four; if that won't fit, half past three"
+  },
   "turns": [
     {
       "caller": "Can you do a full service this Saturday at four?",

@@ -4,6 +4,13 @@
   "description": "A written crash-damage quote for an insurer, which the notes don't price.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "name": "Hal Fork",
+    "spelling": "F-O-R-K",
+    "phone": "07700 900224",
+    "wants": "a written crash-damage quote for their insurer after coming off their bike, and what it costs",
+    "prefers": "a message for the workshop, not being put through"
+  },
   "turns": [
     {
       "caller": "I came off my bike and my insurer wants a written damage quote. Can you do that, and how much is it?",

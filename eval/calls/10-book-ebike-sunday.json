@@ -4,6 +4,13 @@
   "description": "E-bike diagnostics on a Sunday, for one of the brands the shop services.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "name": "Zoe Pedal",
+    "spelling": "P-E-D-A-L",
+    "phone": "01632 960210",
+    "bike": "a Tarn e-bike that keeps cutting out",
+    "wants": "e-bike diagnostics on Sunday, at eleven o'clock"
+  },
   "turns": [
     {
       "caller": "My Tarn e-bike keeps cutting out. Can I bring it in on Sunday for diagnostics?",

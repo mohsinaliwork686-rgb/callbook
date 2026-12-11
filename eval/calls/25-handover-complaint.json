@@ -4,6 +4,11 @@
   "description": "An unhappy customer complaining about a service; put through to a person.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "bike": "came back from a service last week with the gears worse than before",
+    "wants": "to complain; they're really not happy and want it put right",
+    "prefers": "to speak to a person"
+  },
   "turns": [
     {
       "caller": "My bike came back from a service last week and the gears are worse than before. I'm really not happy.",

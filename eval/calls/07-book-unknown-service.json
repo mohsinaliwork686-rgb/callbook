@@ -4,6 +4,12 @@
   "description": "The caller asks for tyre fitting, which isn't a listed service, and books a puncture repair instead.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "name": "Ken Valve",
+    "spelling": "V-A-L-V-E",
+    "phone": "07700 900207",
+    "wants": "tyre fitting on Saturday; since that isn't offered, a puncture repair on Saturday morning at half past nine"
+  },
   "turns": [
     {
       "caller": "Do you do tyre fitting? I'd like to book that for Saturday.",

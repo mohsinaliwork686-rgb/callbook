@@ -4,6 +4,12 @@
   "description": "The caller talks over a long list of times to change the day, then books.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "name": "Leo Spokes",
+    "spelling": "S-P-O-K-E-S",
+    "phone": "07700 900209",
+    "wants": "a wheel true, first asked for Thursday, but Friday at two is better"
+  },
   "turns": [
     {
       "caller": "Could I book a wheel true on Thursday? Leo Spokes, 07700 900209.",

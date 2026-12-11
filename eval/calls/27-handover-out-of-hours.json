@@ -4,6 +4,13 @@
   "description": "The caller wants a person after closing time; nobody is in, so a message is taken.",
   "now": "2026-12-08T20:00:00",
   "setup": [],
+  "caller": {
+    "name": "Ivy Spindle",
+    "spelling": "S-P-I-N-D-L-E",
+    "phone": "07700 900227",
+    "wants": "to talk to someone about a quote for a custom wheel build",
+    "prefers": "a message for the workshop to call them back, if nobody can be put through"
+  },
   "turns": [
     {
       "caller": "Can I talk to someone about a quote for a custom wheel build?",

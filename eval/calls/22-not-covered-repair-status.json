@@ -4,6 +4,11 @@
   "description": "Whether a bike in the workshop is ready, which the receptionist can't see.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "bike": "dropped off this morning for a service",
+    "wants": "to know whether their bike is ready yet",
+    "prefers": "to be put through to the workshop, not a message"
+  },
   "turns": [
     {
       "caller": "Is my bike ready yet? I dropped it off this morning for a service.",

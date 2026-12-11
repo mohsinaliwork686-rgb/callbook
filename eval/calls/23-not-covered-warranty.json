@@ -4,6 +4,14 @@
   "description": "A warranty question the notes don't answer.",
   "now": "2026-12-08T10:10:00",
   "setup": [],
+  "caller": {
+    "name": "Eve Cog",
+    "spelling": "C-O-G",
+    "phone": "01632 960223",
+    "bike": "a new e-bike whose display has stopped working",
+    "wants": "to know whether that's covered by the warranty",
+    "prefers": "a message for the workshop, not being put through"
+  },
   "turns": [
     {
       "caller": "The display on my new e-bike has stopped working. Is that covered by the warranty?",

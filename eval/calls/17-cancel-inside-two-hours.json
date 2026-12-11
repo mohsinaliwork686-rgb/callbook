@@ -12,6 +12,14 @@
       "phone": "01632 960217"
     }
   ],
+  "caller": {
+    "name": "Kim Tread",
+    "spelling": "T-R-E-A-D",
+    "phone": "01632 960217",
+    "reference": "QB-10001",
+    "wants": "to cancel today's two o'clock, which they can't make",
+    "prefers": "a message for the workshop, if the booking can't be cancelled"
+  },
   "turns": [
     {
       "caller": "I can't make my two o'clock today. Please cancel it: QB-10001, 01632 960217.",
