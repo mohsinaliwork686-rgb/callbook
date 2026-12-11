@@ -444,6 +444,52 @@ def test_barge_in_after_the_reply_finished_adds_a_note_not_an_edit(setup: Setup)
     }
 
 
+def resume(conversation: Conversation, heard: str) -> list[Event]:
+    async def run() -> list[Event]:
+        return [event async for event in conversation.resume(heard)]
+
+    return asyncio.run(run())
+
+
+def test_a_reply_cut_off_by_noise_is_asked_for_again_with_what_was_heard(setup: Setup) -> None:
+    llm = ClosingLLM(
+        [ScriptedReply("We have nine, half past nine or ten."), ScriptedReply("Or ten.")]
+    )
+    conversation = setup.conversation(llm)
+    heard = cut_after(conversation, "Basic service Thursday?", 3)
+    events = resume(conversation, heard)
+    assert said(events) == "Or ten." and not ended(events).failed
+    sent = llm.requests[1].messages
+    assert sent[-2] == {"role": "user", "content": "Basic service Thursday?"}
+    assert sent[-1] == {
+        "role": "system",
+        "content": 'Noise on the line cut your reply off after the caller had heard: "We have '
+        'nine,". They said nothing. Carry on from there.',
+    }
+    assert conversation.messages[-1]["role"] == "assistant"
+    stages = [e.data["name"] for e in setup.record(conversation).events if e.kind == "stage"]
+    assert stages.count("turn_start") == 1 and stages.count("first_text") == 1  # not the resume
+
+
+def test_a_resume_joins_a_note_the_model_never_answered(setup: Setup) -> None:
+    llm = ClosingLLM([ScriptedReply("Yes, how can I help?"), ScriptedReply("How can I help?")])
+    conversation = setup.conversation(llm)
+    conversation.caller_silent()
+    cut_after(conversation, "Sorry, I was on mute.", 1)
+    resume(conversation, "")
+    sent = llm.requests[1].messages
+    assert [m["role"] for m in sent] == ["user", "system"]
+    assert str(sent[-1]["content"]).startswith("The caller went quiet")
+    assert "before the caller heard any of it" in str(sent[-1]["content"])
+
+
+def test_a_reply_in_the_history_in_full_cant_be_resumed(setup: Setup) -> None:
+    conversation = setup.conversation(ScriptedLLM.of([ScriptedReply("Yes.")]))
+    turn(conversation, "Are you open?")
+    with pytest.raises(RuntimeError, match="nothing to resume"):
+        resume(conversation, "Yes.")
+
+
 # ---------------------------------------------------------------------------- a silent caller
 
 
