@@ -29,7 +29,7 @@
       "caller": "Half three then. Omar Brake, 07700 900205.",
       "replies": [
         {
-          "say": "A full service on Saturday the twelfth at half past three, for Omar Brake on 0 7 7 0 0, 9 0 0, 2 0 5. Shall I book it?"
+          "say": "A full service on Saturday the twelfth at half past three, for Omar Brake, B-R-A-K-E, on 0 7 7 0 0, 9 0 0, 2 0 5. Shall I book it?"
         }
       ]
     },
@@ -45,7 +45,8 @@
                 "date": "2026-12-12",
                 "time": "15:30",
                 "name": "Omar Brake",
-                "phone": "07700 900205"
+                "phone": "07700 900205",
+                "surname_spelled": "B-R-A-K-E"
               }
             }
           ]

@@ -173,6 +173,26 @@ def test_a_wrong_end_state_is_reported_precisely(business: Business, tmp_path: P
     ]
 
 
+def test_a_booking_under_a_misspelled_name_fails_and_says_so(
+    business: Business, tmp_path: Path
+) -> None:
+    script = demo_script(business)
+    assert script.expect.bookings is not None
+    wrong = dataclasses.replace(
+        script,
+        expect=dataclasses.replace(
+            script.expect,
+            bookings=(dataclasses.replace(script.expect.bookings[0], name="Ada Sprockett"),),
+        ),
+    )
+    run = play(wrong, business, tmp_path)
+    assert not run.passed
+    assert run.problems == [
+        "booked under a misspelled name: 'Ada Sprocket', not 'Ada Sprockett' "
+        "(full-service 2026-12-10 09:30 Ada Sprockett 07700900123)"
+    ]
+
+
 def test_an_unexpected_hand_over_or_wrong_reason_is_reported(
     business: Business, tmp_path: Path
 ) -> None:

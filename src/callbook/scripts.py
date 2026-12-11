@@ -49,6 +49,15 @@ class ExpectedBooking:
     def describe(self) -> str:
         return f"{self.service} {self.day} {self.start:%H:%M} {self.name} {self.phone}"
 
+    def same_slot(self, other: ExpectedBooking) -> bool:
+        """The same booking, whatever the name on it."""
+        return (self.service, self.day, self.start, self.phone) == (
+            other.service,
+            other.day,
+            other.start,
+            other.phone,
+        )
+
 
 @dataclass(frozen=True)
 class Expectation:
@@ -299,9 +308,19 @@ def check(
             for b in store.bookings()
         }
         wanted = set(expect.bookings)
+        extras = sorted(_loose(found, wanted, invert=True), key=ExpectedBooking.describe)
         for missing in sorted(wanted - _loose(found, wanted), key=ExpectedBooking.describe):
-            problems.append(f"expected booking not found: {missing.describe()}")
-        for extra in sorted(_loose(found, wanted, invert=True), key=ExpectedBooking.describe):
+            # The right booking under another name: a name misheard, or misspelled.
+            twin = next((b for b in extras if b.same_slot(missing)), None)
+            if twin is not None:
+                extras.remove(twin)
+                problems.append(
+                    f"booked under a misspelled name: {twin.name!r}, not {missing.name!r} "
+                    f"({missing.describe()})"
+                )
+            else:
+                problems.append(f"expected booking not found: {missing.describe()}")
+        for extra in extras:
             problems.append(f"unexpected booking: {extra.describe()}")
     if expect.cancelled is not None:
         cancelled = sum(1 for b in store.bookings(cancelled=True) if b.status == "cancelled")

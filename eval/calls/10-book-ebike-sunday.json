@@ -28,7 +28,7 @@
       "caller": "Eleven. Zoe Pedal, 01632 960210.",
       "replies": [
         {
-          "say": "E-bike diagnostics on Sunday the thirteenth at eleven, for Zoe Pedal on 0 1 6 3 2, 9 6 0, 2 1 0. Shall I book it?"
+          "say": "E-bike diagnostics on Sunday the thirteenth at eleven, for Zoe Pedal, P-E-D-A-L, on 0 1 6 3 2, 9 6 0, 2 1 0. Shall I book it?"
         }
       ]
     },
@@ -44,7 +44,8 @@
                 "date": "2026-12-13",
                 "time": "11:00",
                 "name": "Zoe Pedal",
-                "phone": "01632 960210"
+                "phone": "01632 960210",
+                "surname_spelled": "P-E-D-A-L"
               }
             }
           ]

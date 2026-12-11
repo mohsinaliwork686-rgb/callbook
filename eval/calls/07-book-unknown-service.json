@@ -47,7 +47,7 @@
       "caller": "Half nine. Ken Valve, 07700 900207.",
       "replies": [
         {
-          "say": "A puncture repair on Saturday the twelfth at half past nine, for Ken Valve on 0 7 7 0 0, 9 0 0, 2 0 7. Shall I book it?"
+          "say": "A puncture repair on Saturday the twelfth at half past nine, for Ken Valve, V-A-L-V-E, on 0 7 7 0 0, 9 0 0, 2 0 7. Shall I book it?"
         }
       ]
     },
@@ -63,7 +63,8 @@
                 "date": "2026-12-12",
                 "time": "09:30",
                 "name": "Ken Valve",
-                "phone": "07700 900207"
+                "phone": "07700 900207",
+                "surname_spelled": "V-A-L-V-E"
               }
             }
           ]

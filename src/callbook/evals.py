@@ -596,6 +596,7 @@ async def voice_call(
                 "barge_ins": data["barge_ins"],
                 "silence_prompts": data["silence_prompts"],
                 "unmetered_model_calls": llm.unmetered,
+                "confirm_spelling": True,  # recorded with the booking tool's spelling check
             },
             listen=getattr(listener, "recording", []),
             claude=sink or [],

@@ -47,7 +47,7 @@
       "caller": "Nine, please. Lena Sprocket, 01632 960204.",
       "replies": [
         {
-          "say": "A gear tune on Thursday the twenty-fourth at nine, for Lena Sprocket on 0 1 6 3 2, 9 6 0, 2 0 4. Shall I book it?"
+          "say": "A gear tune on Thursday the twenty-fourth at nine, for Lena Sprocket, S-P-R-O-C-K-E-T, on 0 1 6 3 2, 9 6 0, 2 0 4. Shall I book it?"
         }
       ]
     },
@@ -63,7 +63,8 @@
                 "date": "2026-12-24",
                 "time": "09:00",
                 "name": "Lena Sprocket",
-                "phone": "01632 960204"
+                "phone": "01632 960204",
+                "surname_spelled": "S-P-R-O-C-K-E-T"
               }
             }
           ]

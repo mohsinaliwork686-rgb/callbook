@@ -29,7 +29,7 @@
       "caller": "Half eleven's fine.",
       "replies": [
         {
-          "say": "A brake bleed today at half past eleven, for Ana Rotor on 0 7 7 0 0, 9 0 0, 2 0 8. Shall I book it?"
+          "say": "A brake bleed today at half past eleven, for Ana Rotor, R-O-T-O-R, on 0 7 7 0 0, 9 0 0, 2 0 8. Shall I book it?"
         }
       ]
     },
@@ -45,7 +45,8 @@
                 "date": "2026-12-08",
                 "time": "11:30",
                 "name": "Ana Rotor",
-                "phone": "07700 900208"
+                "phone": "07700 900208",
+                "surname_spelled": "R-O-T-O-R"
               }
             }
           ]

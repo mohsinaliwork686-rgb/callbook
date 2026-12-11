@@ -4,12 +4,18 @@ them against the store.
 The schemas are strict, so the API keeps Claude's arguments to them, but every argument is
 checked again here: a fake or another model isn't held to the schema, and the schema can't know
 the calendar. A refusal comes back as an error result whose reason the model can say to the
-caller as it is (plan, section 5d)."""
+caller as it is (plan, section 5d).
+
+A booking needs the caller's surname spelled, letter by letter, and that spelling said on the
+call: by the caller, or by the receptionist with the caller answering after it. Speech-to-text
+gets names wrong more than anything else (5 of the 15 names on Thursday's voice run), and two of
+those bookings went into the diary under the misheard name."""
 
 from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, time, timedelta
 from typing import Any
@@ -46,6 +52,15 @@ _PLACEHOLDER_NAMES = {
 _TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _REFERENCE = re.compile(r"(?:QB)?[\s-]*(\d{5})")
+_WORD = re.compile(r"[A-Za-z]+")
+
+SPELL_IT_FIRST = (
+    "The caller hasn't confirmed how their surname is spelled. Spell it back to them letter by "
+    "letter, or ask them to spell it, and book once they've said it's right."
+)
+
+# What has been said on the call, in order: ("caller" or "receptionist", the words).
+Spoken = Sequence[tuple[str, str]]
 
 
 class ToolRefusal(Exception):
@@ -78,6 +93,10 @@ class Toolbox:
 
     store: BookingStore
     call_id: str | None = None
+    # What has been said on the call so far, for the spelling check; off only to replay a call
+    # recorded before the check existed.
+    spoken: Callable[[], Spoken] = list
+    confirm_spelling: bool = True
     handover: HandOver | None = None
     done: list[str] = field(default_factory=list)
 
@@ -147,7 +166,14 @@ class Toolbox:
         name = self._name(args.text("name"))
         phone = self._phone(args.text("phone"))
         note = args.optional_text("note") or ""
+        spelled = args.optional_text("surname_spelled")
         args.no_others()
+        # The day and time first: if they won't do, the read-back has to be done again anyway.
+        now = self.store.clock.now()
+        self.business.check_day(day, now)
+        self.business.check_start(service, day, start, now)
+        if self.confirm_spelling and start in self.store.free_starts(service, day):
+            self._check_spelling(name, spelled)
         booking = self.store.book(
             service, day, start, name=name, phone=phone, note=note, call_id=self.call_id
         )
@@ -293,6 +319,29 @@ class Toolbox:
             raise ToolRefusal("That name is too long. Ask the caller for their name.")
         return name
 
+    def _check_spelling(self, name: str, spelled: str | None) -> None:
+        surname = name.split()[-1]
+        if spelled is None or not spelled.strip():
+            raise ToolRefusal(SPELL_IT_FIRST)
+        letters = spelled_letters(spelled)
+        if letters is None:
+            raise ToolRefusal(
+                "Give surname_spelled letter by letter, like S-M-I-T-H, leaving out "
+                "spaces, hyphens and apostrophes."
+            )
+        if letters != "".join(_WORD.findall(surname)).upper():
+            raise ToolRefusal(
+                f"The surname {surname!r} isn't spelled {spelled.strip()}. Check the spelling with "
+                "the caller, and book the name spelled the way they confirm."
+            )
+        said = list(self.spoken())
+        for index, (who, words) in enumerate(said):
+            if any(letters in run for run in spelled_runs(words)) and (
+                who == "caller" or any(w == "caller" for w, _ in said[index + 1 :])
+            ):
+                return
+        raise ToolRefusal(SPELL_IT_FIRST)
+
     def _phone(self, text: str) -> str:
         digits = normalize_phone(text)
         if digits is None:
@@ -327,6 +376,38 @@ class Toolbox:
             "name": booking.name,
             "phone": format_phone(booking.phone),
         }
+
+
+def spelled_runs(text: str) -> list[str]:
+    """Letters said one at a time, each run of them as one string: "S-P-R-O-C-K-E-T", "s p r o
+    c k e t" and "C, A, double S, E" all count."""
+    runs: list[str] = []
+    run = ""
+    double = False
+    for word in _WORD.findall(text):
+        word = word.upper()
+        if word == "DOUBLE":
+            double = True
+            continue
+        if len(word) == 1:
+            run += word * (2 if double else 1)
+        else:
+            if len(run) > 1:
+                runs.append(run)
+            run = ""
+        double = False
+    if len(run) > 1:
+        runs.append(run)
+    return runs
+
+
+def spelled_letters(text: str) -> str | None:
+    """The letters of a spelling given letter by letter, or None if it isn't one."""
+    words = [w.upper() for w in _WORD.findall(text)]
+    if not words or any(len(w) > 1 and w != "DOUBLE" for w in words):
+        return None
+    runs = spelled_runs(text)  # every word is a letter (or "double"): one run, if any
+    return runs[0] if runs else None
 
 
 class _Args:
@@ -401,16 +482,22 @@ def tool_schemas(service_ids: list[str]) -> list[ToolParam]:
         tool(
             "book_appointment",
             "Book a workshop appointment. Only after the caller has agreed the service, day and "
-            "time, and you have read back their name and phone number.",
+            "time, and has said yes to your read-back of their name, with the surname spelled "
+            "letter by letter, and phone number.",
             {
                 "service": service,
                 "date": day,
                 "time": clock,
                 "name": {"type": "string", "description": "The caller's name."},
                 "phone": phone,
+                "surname_spelled": {
+                    "type": "string",
+                    "description": "The surname letter by letter, as confirmed with the caller on "
+                    "this call, like S-M-I-T-H.",
+                },
                 "note": {"type": "string", "description": "Anything the mechanic should know."},
             },
-            ["service", "date", "time", "name", "phone"],
+            ["service", "date", "time", "name", "phone", "surname_spelled"],
         ),
         tool(
             "find_booking",

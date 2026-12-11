@@ -10,7 +10,14 @@ import pytest
 from callbook.business import Business
 from callbook.clock import FixedClock
 from callbook.store import BookingStore
-from callbook.tools import HANDOVER_REASONS, Toolbox, tool_schemas
+from callbook.tools import (
+    HANDOVER_REASONS,
+    SPELL_IT_FIRST,
+    Toolbox,
+    spelled_letters,
+    spelled_runs,
+    tool_schemas,
+)
 from tests.conftest import london
 
 PHONE = "07700 900123"
@@ -20,7 +27,14 @@ BOOKING = {
     "time": "10:00",
     "name": "Ada Sprocket",
     "phone": PHONE,
+    "surname_spelled": "S-P-R-O-C-K-E-T",
 }
+# The read-back with the surname spelled, and the caller's yes after it.
+CONFIRMED = [
+    ("caller", "A basic service on Thursday at ten, please. Ada Sprocket, 07700 900123."),
+    ("receptionist", "That's Ada Sprocket, S-P-R-O-C-K-E-T, on 0 7 7 0 0, 9 0 0, 1 2 3. Book it?"),
+    ("caller", "Yes please."),
+]
 
 
 @pytest.fixture
@@ -30,7 +44,7 @@ def store(db_path: Path, business: Business, clock: FixedClock) -> BookingStore:
 
 @pytest.fixture
 def tools(store: BookingStore) -> Toolbox:
-    return Toolbox(store, call_id="call-1")
+    return Toolbox(store, call_id="call-1", spoken=lambda: CONFIRMED)
 
 
 def ok(tools: Toolbox, tool: str, /, **args: Any) -> dict[str, Any]:
@@ -210,11 +224,68 @@ def test_a_time_inside_the_notice_is_refused(tools: Toolbox) -> None:
 
 def test_a_taken_slot_offers_the_nearest_free_times(tools: Toolbox) -> None:
     ok(tools, "book_appointment", **BOOKING)
-    ok(tools, "book_appointment", **{**BOOKING, "name": "Callum Freewheel"})
+    ok(tools, "book_appointment", **{**BOOKING, "name": "Callum Sprocket"})
     result = tools.run("book_appointment", {**BOOKING, "name": "Bea Spoke"})
     assert not result.ok
     assert result.data["error"].startswith("That time is already booked.")
     assert result.data["free_times"] == ["09:00", "11:00"]
+
+
+# ------------------------------------------------------------------------ the surname's spelling
+
+
+def test_a_booking_needs_the_surname_spelled(tools: Toolbox, store: BookingStore) -> None:
+    args = {k: v for k, v in BOOKING.items() if k != "surname_spelled"}
+    assert refused(tools, "book_appointment", **args) == SPELL_IT_FIRST
+    assert refused(tools, "book_appointment", **{**args, "surname_spelled": " "}) == SPELL_IT_FIRST
+    assert nothing_changed(store)
+
+
+def test_a_spelling_that_isnt_the_names_is_refused(tools: Toolbox, store: BookingStore) -> None:
+    reason = refused(tools, "book_appointment", **{**BOOKING, "surname_spelled": "S-P-R-O-K-E-T"})
+    assert reason.startswith("The surname 'Sprocket' isn't spelled S-P-R-O-K-E-T.")
+    reason = refused(tools, "book_appointment", **{**BOOKING, "surname_spelled": "Sprocket"})
+    assert reason.startswith("Give surname_spelled letter by letter")
+    assert nothing_changed(store)
+
+
+def test_the_spelling_must_have_been_said_and_answered_on_the_call(store: BookingStore) -> None:
+    said: list[tuple[str, str]] = [("caller", "Ada Sprocket, 07700 900123.")]
+    tools = Toolbox(store, spoken=lambda: said)
+    assert refused(tools, "book_appointment", **BOOKING) == SPELL_IT_FIRST
+    said.append(("receptionist", "That's S-P-R-O-C-K-E-T. Is that right?"))
+    assert refused(tools, "book_appointment", **BOOKING) == SPELL_IT_FIRST  # no answer yet
+    said.append(("caller", "Yes."))
+    assert ok(tools, "book_appointment", **BOOKING)["booked"] is True
+
+
+@pytest.mark.parametrize(
+    "line", ["It's s p r o c k e t.", "S, P, R, O, C, K, E, T", "That's S-P-R-O-C-K-E-T, yes."]
+)
+def test_a_caller_who_spells_it_themselves_has_confirmed_it(store: BookingStore, line: str) -> None:
+    tools = Toolbox(store, spoken=lambda: [("caller", line)])
+    assert ok(tools, "book_appointment", **BOOKING)["booked"] is True
+
+
+def test_double_letters_can_be_said_as_double(store: BookingStore) -> None:
+    said = [("receptionist", "Tom Cassette, C-A-double S-E-double T-E?"), ("caller", "Yes.")]
+    tools = Toolbox(store, spoken=lambda: said)
+    args = {**BOOKING, "name": "Tom Cassette", "surname_spelled": "C-A-S-S-E-T-T-E"}
+    assert ok(tools, "book_appointment", **args)["name"] == "Tom Cassette"
+    assert spelled_runs("C, A, double S, E, double T, E") == ["CASSETTE"]
+    assert spelled_letters("O-B-R-I-E-N") == "OBRIEN" and spelled_letters("O'Brien") is None
+
+
+def test_a_day_or_time_that_wont_do_is_refused_before_the_spelling(tools: Toolbox) -> None:
+    args = {k: v for k, v in BOOKING.items() if k != "surname_spelled"}
+    reason = refused(tools, "book_appointment", **{**args, "time": "10:15"})
+    assert reason == "Appointments start on the hour or half hour."
+
+
+def test_with_the_check_off_a_booking_needs_no_spelling(store: BookingStore) -> None:
+    tools = Toolbox(store, confirm_spelling=False)
+    args = {k: v for k, v in BOOKING.items() if k != "surname_spelled"}
+    assert ok(tools, "book_appointment", **args)["booked"] is True
 
 
 @pytest.mark.parametrize("bad", ["", "   ", "Unknown", "the caller", "N/A", "12345"])

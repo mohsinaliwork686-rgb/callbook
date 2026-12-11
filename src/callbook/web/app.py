@@ -146,6 +146,7 @@ def create_app(
                 llm=parts.llm,
                 recorder=recorder,
                 clock=parts.clock,
+                confirm_spelling=parts.confirm_spelling,
             )
             session = CallSession(
                 conversation,

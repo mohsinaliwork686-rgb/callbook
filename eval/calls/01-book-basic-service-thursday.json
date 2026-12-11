@@ -28,7 +28,7 @@
       "caller": "Ten o'clock, please.",
       "replies": [
         {
-          "say": "A basic service on Thursday the tenth at ten, for Tom Cassette on 0 7 7 0 0, 9 0 0, 2 0 1. Shall I book that?"
+          "say": "A basic service on Thursday the tenth at ten, for Tom Cassette, C-A-S-S-E-T-T-E, on 0 7 7 0 0, 9 0 0, 2 0 1. Shall I book that?"
         }
       ]
     },
@@ -44,7 +44,8 @@
                 "date": "2026-12-10",
                 "time": "10:00",
                 "name": "Tom Cassette",
-                "phone": "07700 900201"
+                "phone": "07700 900201",
+                "surname_spelled": "C-A-S-S-E-T-T-E"
               }
             }
           ]

@@ -220,6 +220,8 @@ def replay_whole(
                 FakeSpeaker(encoding=fmt.encoding, sample_rate=fmt.sample_rate),
                 store,
                 clock,
+                # Calls recorded before the spelling check were booked without a spelling.
+                confirm_spelling=bool(recorded.call.get("confirm_spelling")),
             )
 
     log = CallLog(tmp / "log.db", FixedClock(script.now))

@@ -41,7 +41,7 @@
           ]
         },
         {
-          "say": "Friday at two is free. A wheel true on Friday the eleventh at two, for Leo Spokes on 0 7 7 0 0, 9 0 0, 2 0 9. Shall I book it?"
+          "say": "Friday at two is free. A wheel true on Friday the eleventh at two, for Leo Spokes, S-P-O-K-E-S, on 0 7 7 0 0, 9 0 0, 2 0 9. Shall I book it?"
         }
       ]
     },
@@ -57,7 +57,8 @@
                 "date": "2026-12-11",
                 "time": "14:00",
                 "name": "Leo Spokes",
-                "phone": "07700 900209"
+                "phone": "07700 900209",
+                "surname_spelled": "S-P-O-K-E-S"
               }
             }
           ]

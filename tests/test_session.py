@@ -29,6 +29,7 @@ BOOK = ToolCall(
         "time": "09:30",
         "name": "Ada Sprocket",
         "phone": "07700 900123",
+        "surname_spelled": "S-P-R-O-C-K-E-T",
     },
 )
 TRANSFER = ToolCall("transfer_to_person", {"reason": "asked for a person", "summary": "x"})
@@ -113,7 +114,7 @@ def test_a_call_greets_listens_books_and_logs_every_stage(
         await until(lambda: call.played("1.end"))  # the greeting
         call.listener.say(SpeechStarted(0.2), *turn("A basic service on Thursday?"))
         await until(lambda: call.played("2.end"))
-        call.listener.say(*turn("Half nine. Ada Sprocket, 07700 900123."))
+        call.listener.say(*turn("Half nine. Ada Sprocket, S-P-R-O-C-K-E-T, 07700 900123."))
         await until(lambda: call.played("3.end"))
         call.listener.finish()  # the caller goes
         return await task

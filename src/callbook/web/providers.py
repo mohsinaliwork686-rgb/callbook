@@ -39,6 +39,8 @@ class CallParts:
     stt_model: str | None = None
     tts_voice: str | None = None
     cleanup: Callable[[], None] = field(default=lambda: None)
+    # Off only to replay a call recorded before the booking tool checked the surname's spelling.
+    confirm_spelling: bool = True
 
 
 class Provider(Protocol):

@@ -44,7 +44,7 @@
       "caller": "Eleven then. Sam Derailleur, 07700 900203.",
       "replies": [
         {
-          "say": "A basic service on Thursday the tenth at eleven, for Sam Derailleur on 0 7 7 0 0, 9 0 0, 2 0 3. Shall I book it?"
+          "say": "A basic service on Thursday the tenth at eleven, for Sam Derailleur, D-E-R-A-I-L-L-E-U-R, on 0 7 7 0 0, 9 0 0, 2 0 3. Shall I book it?"
         }
       ]
     },
@@ -60,7 +60,8 @@
                 "date": "2026-12-10",
                 "time": "11:00",
                 "name": "Sam Derailleur",
-                "phone": "07700 900203"
+                "phone": "07700 900203",
+                "surname_spelled": "D-E-R-A-I-L-L-E-U-R"
               }
             }
           ]

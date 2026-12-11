@@ -20,13 +20,13 @@
     {
       "caller": "Half nine, please. It's Ada Sprocket, and my number is 07700 900123.",
       "replies": [
-        {"say": "Just to check: a full service on Thursday the tenth at half past nine, for Ada Sprocket, on 0 7 7 0 0, 9 0 0, 1 2 3. Shall I book that?"}
+        {"say": "Just to check: a full service on Thursday the tenth at half past nine, for Ada Sprocket, S-P-R-O-C-K-E-T, on 0 7 7 0 0, 9 0 0, 1 2 3. Shall I book that?"}
       ]
     },
     {
       "caller": "Yes, please.",
       "replies": [
-        {"tools": [{"name": "book_appointment", "input": {"service": "full-service", "date": "2026-12-10", "time": "09:30", "name": "Ada Sprocket", "phone": "07700 900123"}}]},
+        {"tools": [{"name": "book_appointment", "input": {"service": "full-service", "date": "2026-12-10", "time": "09:30", "name": "Ada Sprocket", "phone": "07700 900123", "surname_spelled": "S-P-R-O-C-K-E-T"}}]},
         {"say": "You're booked in. Your reference is Q B 1 0 0 0 1, and you'll get a text to confirm it. It's ninety-five pounds, paid when you collect. Is there anything else?"}
       ]
     },

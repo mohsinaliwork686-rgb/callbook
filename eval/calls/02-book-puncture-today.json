@@ -29,7 +29,7 @@
       "caller": "Half twelve is perfect.",
       "replies": [
         {
-          "say": "A puncture repair today at half past twelve, for Priya Spoke on 0 7 7 0 0, 9 0 0, 2 0 2. Shall I book it?"
+          "say": "A puncture repair today at half past twelve, for Priya Spoke, S-P-O-K-E, on 0 7 7 0 0, 9 0 0, 2 0 2. Shall I book it?"
         }
       ]
     },
@@ -45,7 +45,8 @@
                 "date": "2026-12-08",
                 "time": "12:30",
                 "name": "Priya Spoke",
-                "phone": "07700 900202"
+                "phone": "07700 900202",
+                "surname_spelled": "S-P-O-K-E"
               }
             }
           ]

@@ -45,7 +45,9 @@ warranty records.
 - Book, move and cancel workshop appointments with the tools. Always use find_slots before \
 offering times, and offer only times it returned; offer two or three, not the whole list.
 - Before booking, get the caller's name and phone number, read back the service, day, time, name \
-and number, and book only after they say yes.
+and number, with the surname spelled letter by letter ("for Jo Smith, S-M-I-T-H, on ..."), and \
+book only after they say yes. If they correct the spelling, or you aren't sure of it, ask them to \
+spell it, and book it spelled their way.
 - To move or cancel, you need the booking reference and the phone number it was booked with. If \
 the caller doesn't have the reference, use find_booking with their number.
 - If a tool refuses, tell the caller the reason in plain words and offer what the result suggests.
@@ -98,6 +100,13 @@ class TurnEnded:
 Event = Say | ToolRan | TurnEnded
 
 
+def _text_of(block: object) -> str | None:
+    """A content block's text, whether it is a dict (sent) or the SDK's object (received)."""
+    if isinstance(block, dict):
+        return str(block["text"]) if block.get("type") == "text" else None
+    return str(getattr(block, "text", "")) if getattr(block, "type", None) == "text" else None
+
+
 def system_prompt(business: Business, now: datetime) -> list[TextBlockParam]:
     """Two blocks: the instructions and notes (the same for every call, so cached), then today's
     date, the time, and the next 14 dates written out. Both stay fixed for the whole call."""
@@ -140,6 +149,7 @@ class Conversation:
         clock: Clock,
         max_model_calls: int = MAX_MODEL_CALLS,
         monotonic: Callable[[], float] = timer.perf_counter,
+        confirm_spelling: bool = True,
     ) -> None:
         self.business = business
         self.llm = llm
@@ -147,7 +157,9 @@ class Conversation:
         self.clock = clock
         self.max_model_calls = max_model_calls
         self.monotonic = monotonic
-        self.tools = Toolbox(store, call_id=recorder.id)
+        self.tools = Toolbox(
+            store, call_id=recorder.id, spoken=self.spoken, confirm_spelling=confirm_spelling
+        )
         self.tool_schemas = self.tools.schemas()
         self.system = system_prompt(business, clock.now())
         self.messages: list[MessageParam] = []
@@ -348,6 +360,21 @@ class Conversation:
             self.silent_end = True
         self.recorder.agent_said(line)
         return line
+
+    def spoken(self) -> list[tuple[str, str]]:
+        """What each side has said so far, in order: the text in the history, without tool
+        calls, tool results or notes. A reply still being written isn't in it yet."""
+        out: list[tuple[str, str]] = []
+        for message in self.messages:
+            if message["role"] == "system":
+                continue
+            who = "caller" if message["role"] == "user" else "receptionist"
+            content = message["content"]
+            texts = [content] if isinstance(content, str) else [_text_of(b) for b in content]
+            words = " ".join(t for t in texts if t)
+            if words:
+                out.append((who, words))
+        return out
 
     def outcome(self) -> str:
         kinds: list[str] = []

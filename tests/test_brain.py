@@ -35,6 +35,7 @@ BOOK = ToolCall(
         "time": "09:30",
         "name": "Ada Sprocket",
         "phone": "07700 900123",
+        "surname_spelled": "S-P-R-O-C-K-E-T",
     },
 )
 
@@ -158,7 +159,7 @@ def test_a_booking_call_runs_the_tools_and_sends_results_back(setup: Setup) -> N
     assert [r.name for r in ran] == ["find_slots"] and ran[0].result.ok
     assert said(first).startswith("I have nine")
 
-    second = turn(conversation, "Half nine please. Ada Sprocket, 07700 900123.")
+    second = turn(conversation, "Half nine please. Ada Sprocket, S-P-R-O-C-K-E-T, 07700 900123.")
     assert said(second) == "You're booked in for half past nine on Thursday."
     [booking] = setup.store.bookings()
     assert booking.name == "Ada Sprocket" and booking.call_id == conversation.recorder.id
@@ -197,7 +198,7 @@ def test_the_history_is_only_ever_appended_to(setup: Setup) -> None:
     )
     conversation = setup.conversation(llm)
     turn(conversation, "Basic service Thursday?")
-    turn(conversation, "Half nine. Ada Sprocket, 07700 900123.")
+    turn(conversation, "Half nine. Ada Sprocket, S-P-R-O-C-K-E-T, 07700 900123.")
     for before, after in zip(llm.requests, llm.requests[1:], strict=False):
         assert after.messages[: len(before.messages)] == before.messages
         assert after.system == before.system and after.tools == before.tools
