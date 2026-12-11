@@ -90,12 +90,17 @@ def expected_text(expect: Expectation) -> str:
     return "; ".join(parts)
 
 
-def transcript(record: CallRecord) -> list[str]:
+def transcript(record: CallRecord, *, generated: Sequence[bool] = ()) -> list[str]:
+    """The call, line by line. `generated` marks the caller's lines their model added, in the
+    order the caller said them (text runs, where each line is one turn)."""
     lines = []
+    said = 0
     for event in record.events:
         data = event.data
         if event.kind == "caller":
-            lines.append(f"caller: {data['text']}")
+            added = said < len(generated) and generated[said]
+            said += 1
+            lines.append(f"caller{' (generated)' if added else ''}: {data['text']}")
         elif event.kind == "agent":
             cut = " [cut off]" if data.get("interrupted") else ""
             lines.append(f"receptionist: {data['text']}{cut}")
@@ -172,6 +177,12 @@ def summarise(calls: Sequence[dict[str, Any]], *, voice: bool) -> dict[str, Any]
         "tokens": {
             k: sum(c["tokens"][k] for c in calls)
             for k in ("input", "cache_read", "cache_write", "output")
+        },
+        # The model playing the caller: not part of a call's cost, which is the receptionist's.
+        "caller_model": {
+            "asked": sum(c.get("caller_model", {}).get("asked", 0) for c in calls),
+            "lines_added": sum(c.get("caller_model", {}).get("lines_added", 0) for c in calls),
+            "cost_usd": round(sum(c.get("caller_model", {}).get("cost_usd", 0) for c in calls), 6),
         },
     }
     if not voice:
@@ -303,6 +314,12 @@ def describe_run(data: dict[str, Any], path: Path | None = None) -> list[str]:
         lines.append(
             f"  {s['lines_said']} lines said, heard as {s['turns_heard']} turns; "
             f"{s['barge_ins']} barge-ins"
+        )
+    caller = s.get("caller_model")
+    if caller and caller["asked"]:
+        lines.append(
+            f"  the caller's model: asked {caller['asked']} times, added {caller['lines_added']} "
+            f"lines, {_usd(caller['cost_usd'])}"
         )
     spent = data.get("spend", {}).get("spent_usd", {})
     if spent:

@@ -5,14 +5,61 @@ order. But the receptionist sometimes asks what the next line doesn't answer: is
 right, how is the surname spelled, a message or a person? Thursday's voice run lost five calls
 that way, and that measured the script, not the receptionist (plan, section 10, fourth row). So a
 script also says what the caller knows: their name and its spelling, number, booking reference,
-bike, what they want and which they'd prefer, a message or a person. Only these may be said."""
+bike, what they want and which they'd prefer, a message or a person. Only these may be said.
+
+After a reply that asks something, a model playing the caller (`ModelCaller`: Claude Haiku 5.5 at
+low effort, whatever the receptionist runs on, so runs stay comparable) gets those facts, the
+call so far and the next fixed line, and says either NEXT, for the fixed line, or the caller's
+words instead. The fixed lines stay the backbone: the model only fills a gap, and at most
+`MAX_EXTRA_LINES` times a call. If it fails, the fixed line goes. The text run and the voice run
+use the same `FollowUps`, and with `--fake` the caller is `NextLine`, which always takes the
+fixed line."""
 
 from __future__ import annotations
 
+import re
+from collections.abc import Sequence
+from contextlib import aclosing
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
+from callbook.claude import DEFAULT_MODEL, MAX_TOKENS
+from callbook.llm import LLM, LLMError, ModelRequest, TextDelta
+from callbook.prices import model_cost
 from callbook.tools import spelled_letters
+
+MAX_EXTRA_LINES = 4  # lines the caller's model may add to one call
+CALLER_MODEL = DEFAULT_MODEL
+CALLER_EFFORT = "low"
+CALLER_MAX_TOKENS = MAX_TOKENS
+NEXT = "NEXT"
+
+CALLER_INSTRUCTIONS = """\
+You are playing a caller in a test of an automated phone receptionist for a bike repair shop. \
+The caller's lines are scripted. After each reply from the receptionist, decide whether the \
+caller's next scripted line answers it.
+
+- If the next scripted line answers what the receptionist just asked, or follows on naturally, \
+write only: NEXT
+- Otherwise write what the caller says instead: plain spoken words, one or two short sentences, \
+with no quotation marks or stage directions. The scripted line still comes after yours.
+- Use only the caller's facts. Never make up anything that isn't in them: no other names, \
+numbers, references, days, times, bikes or problems. If you're asked for something the facts \
+don't have, say you don't know.
+- You may say yes or no, spell the surname letter by letter, repeat the phone number or the \
+booking reference, correct anything the receptionist got wrong (a misheard name, spelling, \
+number, day or time), and choose between a message and being put through as the facts say.
+- When no scripted line is left and the receptionist only asks whether there's anything else, \
+or says goodbye, write NEXT: the caller hangs up."""
+
+# A reply that asks something: a question, or a request to spell, repeat or confirm.
+_ASKS = re.compile(
+    r"\?|\b(spell|repeat|confirm|could you|can you|would you|please (?:give|tell|say))\b",
+    re.IGNORECASE,
+)
+
+# What has been said on the call, in order: ("caller" or "receptionist", the words).
+Said = Sequence[tuple[str, str]]
 
 FACT_FIELDS = ("name", "spelling", "phone", "reference", "bike", "wants", "prefers", "other")
 
@@ -73,3 +120,98 @@ def parse_facts(data: dict[str, Any]) -> CallerFacts:
         if letters != "".join(ch for ch in surname[0] if ch.isalpha()).upper():
             raise ValueError(f"the spelling {facts.spelling!r} isn't the name {facts.name!r}")
     return facts
+
+
+def needs_answer(reply: str) -> bool:
+    """Whether a reply asks the caller something, so the next fixed line may not fit it."""
+    return bool(_ASKS.search(reply))
+
+
+def caller_prompt(facts: CallerFacts, said: Said, next_line: str | None) -> str:
+    call = "\n".join(f"{who.capitalize()}: {words}" for who, words in said)
+    following = next_line if next_line else "(none: the script has ended)"
+    return (
+        f"<caller_facts>\n{facts.text()}\n</caller_facts>\n\n"
+        f"<call_so_far>\n{call}\n</call_so_far>\n\n"
+        f"<next_scripted_line>{following}</next_scripted_line>"
+    )
+
+
+def read_answer(text: str) -> str | None:
+    """The model's answer as the caller's words, or None for the next fixed line."""
+    text = " ".join(text.split())
+    if text.lower().startswith("caller:"):
+        text = text[len("caller:") :].strip()
+    text = text.strip("\"'“”")
+    first = text.split(" ", 1)[0].strip(".:!,").upper() if text else NEXT
+    return None if first == NEXT else text
+
+
+class CallerBrain(Protocol):
+    async def answer(self, facts: CallerFacts, said: Said, next_line: str | None) -> str | None:
+        """What the caller says to the receptionist's last reply in place of `next_line`, or
+        None for that line."""
+        ...
+
+
+class NextLine:
+    """The caller for --fake runs: always the fixed line, at no cost."""
+
+    def __init__(self) -> None:
+        self.asked = 0
+
+    async def answer(self, facts: CallerFacts, said: Said, next_line: str | None) -> str | None:
+        self.asked += 1
+        return None
+
+
+class ModelCaller:
+    """A model playing the caller. Its spend goes through whatever meter wraps `llm`; it isn't
+    part of the receptionist's call log."""
+
+    def __init__(self, llm: LLM) -> None:
+        self.llm = llm
+        self.asked = 0
+        self.cost = 0.0
+        self.failures: list[str] = []
+
+    async def answer(self, facts: CallerFacts, said: Said, next_line: str | None) -> str | None:
+        self.asked += 1
+        request = ModelRequest(
+            system=[{"type": "text", "text": CALLER_INSTRUCTIONS}],
+            messages=[{"role": "user", "content": caller_prompt(facts, said, next_line)}],
+            tools=[],
+        )
+        parts: list[str] = []
+        try:
+            async with aclosing(self.llm.stream(request)) as events:
+                async for event in events:
+                    if isinstance(event, TextDelta):
+                        parts.append(event.text)
+                    else:
+                        self.cost += model_cost(event.model, event.usage) or 0.0
+        except LLMError as exc:
+            self.failures.append(str(exc))
+            return None  # the fixed line, then
+        return read_answer("".join(parts))
+
+
+@dataclass
+class FollowUps:
+    """One call's use of the caller's model: asked only after a reply that asks something, and
+    adding at most `limit` lines."""
+
+    brain: CallerBrain
+    facts: CallerFacts | None
+    limit: int = MAX_EXTRA_LINES
+    asked: int = 0
+    added: int = 0
+
+    async def answer(self, said: Said, reply: str, next_line: str | None) -> str | None:
+        if self.facts is None or self.added >= self.limit or not needs_answer(reply):
+            return None
+        self.asked += 1
+        line = await self.brain.answer(self.facts, said, next_line)
+        if line:
+            self.added += 1
+        return line

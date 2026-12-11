@@ -36,6 +36,14 @@ from callbook.audio import AudioFormat
 from callbook.brain import MAX_MODEL_CALLS, STILL_THERE, Conversation, system_prompt
 from callbook.business import Business
 from callbook.caller import ANSWER_PAUSE, Line, VoiceCaller
+from callbook.caller_brain import (
+    CALLER_EFFORT,
+    CALLER_MAX_TOKENS,
+    CALLER_MODEL,
+    CallerBrain,
+    ModelCaller,
+    NextLine,
+)
 from callbook.calls import CallLog
 from callbook.claude import DEFAULT_MODEL, MAX_TOKENS, ClaudeLLM, claude_client, has_credentials
 from callbook.clock import FixedClock, SystemClock
@@ -292,8 +300,10 @@ def run_text_eval(
     results: Path = RESULTS,
     today: date | None = None,
     client: anthropic.AsyncAnthropic | None = None,
+    caller_client: anthropic.AsyncAnthropic | None = None,
 ) -> int:
-    """Every scripted call in text, each with a fresh diary, every call logged."""
+    """Every scripted call in text, each with a fresh diary, every call logged. The model
+    playing the caller uses `caller_client` if given (tests), else the same client."""
     if fake:
         return _text_fake(scripts, settings, business, out)
     est = claude_estimate(scripts, business, settings.model)
@@ -311,6 +321,7 @@ def run_text_eval(
 
     async def go() -> None:
         live = client or claude_client()
+        caller = caller_model(caller_client or live, budget)
         for script in scripts:
             llm = MeteredLLM(
                 ClaudeLLM(
@@ -319,11 +330,12 @@ def run_text_eval(
                 budget,
                 max_tokens=MAX_TOKENS,
             )
+            spent = caller.cost
             try:
-                run = await _run_text(script, llm, business, log)
+                run = await _run_text(script, llm, business, log, caller)
             except BudgetStop:
                 return
-            calls.append(_text_call(script, run, log, llm))
+            calls.append(_text_call(script, run, log, llm, caller.cost - spent))
             _progress(out, calls[-1])
 
     asyncio.run(go())
@@ -349,14 +361,42 @@ def run_text_eval(
     return 0 if calls and all(c["passed"] for c in calls) and not budget.stopped else 1
 
 
-async def _run_text(script: CallScript, llm: LLM, business: Business, log: CallLog) -> ScriptRun:
+def caller_model(client: anthropic.AsyncAnthropic, budget: Budget) -> ModelCaller:
+    """The model playing the caller (caller_brain.py), on the same spend meter as the
+    receptionist, whatever model the receptionist runs on."""
+    llm = ClaudeLLM(client, model=CALLER_MODEL, effort=CALLER_EFFORT, thinking="adaptive")
+    return ModelCaller(MeteredLLM(llm, budget, max_tokens=CALLER_MAX_TOKENS))
+
+
+async def _run_text(
+    script: CallScript, llm: LLM, business: Business, log: CallLog, brain: CallerBrain
+) -> ScriptRun:
     with tempfile.TemporaryDirectory() as tmp:
         return await run_script(
-            script, llm=llm, business=business, store_path=Path(tmp) / "diary.db", log=log
+            script,
+            llm=llm,
+            business=business,
+            store_path=Path(tmp) / "diary.db",
+            log=log,
+            brain=brain,
         )
 
 
-def _text_call(script: CallScript, run: ScriptRun, log: CallLog, llm: MeteredLLM) -> dict[str, Any]:
+def caller_lines_data(run: ScriptRun, cost: float) -> dict[str, Any]:
+    """Each line the caller said, marked when their model added it, and what that model did."""
+    added = sum(1 for line in run.lines if line.generated)
+    return {
+        "lines": [
+            {"turn": line.turn, "said": line.text, "generated": line.generated}
+            for line in run.lines
+        ],
+        "caller_model": {"asked": run.asked, "lines_added": added, "cost_usd": round(cost, 6)},
+    }
+
+
+def _text_call(
+    script: CallScript, run: ScriptRun, log: CallLog, llm: MeteredLLM, caller_cost: float
+) -> dict[str, Any]:
     record = log.get(run.call_id)
     assert record is not None
     return {
@@ -370,7 +410,8 @@ def _text_call(script: CallScript, run: ScriptRun, log: CallLog, llm: MeteredLLM
         **call_numbers(record),
         "unmetered_model_calls": llm.unmetered,
         "first_text_ms": [round(ms, 1) for ms in record.turn_latencies()],
-        "transcript": transcript(record),
+        **caller_lines_data(run, caller_cost),
+        "transcript": transcript(record, generated=[line.generated for line in run.lines]),
     }
 
 
@@ -382,7 +423,8 @@ def _text_fake(
     async def go() -> list[ScriptRun]:
         runs = []
         for script in scripts:
-            run = await _run_text(script, script.fake_llm(), business, log)
+            # The caller's side runs the same way, with a caller who keeps to their lines.
+            run = await _run_text(script, script.fake_llm(), business, log, NextLine())
             verdict = "pass" if run.passed else "FAIL"
             out.write(f"{verdict}  {script.category:<12} {script.id:<36} {run.outcome}\n")
             for problem in run.problems:

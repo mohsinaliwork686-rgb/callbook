@@ -156,6 +156,39 @@ def test_without_yes_nothing_is_sent(
     assert not (tmp_path / "results").exists()
 
 
+def test_a_text_run_asks_the_callers_model_and_marks_what_it_added(
+    scripts: list[CallScript], business: Business, tmp_path: Path
+) -> None:
+    chosen = pick_scripts(scripts, ["book-basic-service-thursday"])
+    caller = Recorded([Streamed([("text", "NEXT")]) for _ in range(3)])
+    out = io.StringIO()
+    code = run_text_eval(
+        chosen,
+        Settings(db_path=tmp_path / "log.db"),
+        business,
+        out,
+        fake=False,
+        yes=True,
+        sample=True,
+        results=tmp_path / "results",
+        today=TODAY,
+        client=claude_for(chosen).client(),
+        caller_client=caller.client(),
+    )
+    assert code == 0, out.getvalue()
+    data = json.loads((tmp_path / "results" / "text-2026-12-10-sample.json").read_text())
+    [call] = data["calls"]
+    # Asked after each reply with a question in it: the times, the read-back, anything else.
+    assert call["caller_model"]["asked"] == len(caller.bodies) == 3
+    assert call["caller_model"]["lines_added"] == 0 and call["caller_model"]["cost_usd"] > 0
+    assert [line["generated"] for line in call["lines"]] == [False] * 4
+    assert data["summary"]["caller_model"]["asked"] == 3
+    # Its spend is on the same meter, but not in the call's own cost.
+    meter = data["spend"]["spent_usd"]["claude"]
+    assert meter == pytest.approx(call["cost_usd"]["claude"] + call["caller_model"]["cost_usd"])
+    assert "the caller's model: asked 3 times, added 0 lines" in out.getvalue()
+
+
 def test_the_estimate_follows_the_scripts_and_errs_high(
     scripts: list[CallScript], business: Business
 ) -> None:

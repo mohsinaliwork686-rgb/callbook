@@ -32,7 +32,7 @@ from typing import Any, Protocol
 
 from callbook.brain import Conversation, Event, Say, TurnEnded
 from callbook.business import Business
-from callbook.caller_brain import CallerFacts, parse_facts
+from callbook.caller_brain import CallerBrain, CallerFacts, FollowUps, parse_facts
 from callbook.calls import CallLog
 from callbook.clock import FixedClock
 from callbook.llm import LLM, ScriptedLLM, ScriptedReply, ToolCall
@@ -106,12 +106,23 @@ class CallObserver(Protocol):
     def note(self, text: str) -> None: ...
 
 
+@dataclass(frozen=True)
+class CallerSaid:
+    """A line the caller said: the script's (`turn` from 1), or one their model added."""
+
+    text: str
+    turn: int | None
+    generated: bool = False
+
+
 @dataclass
 class ScriptRun:
     script: CallScript
     call_id: str
     outcome: str
     problems: list[str] = field(default_factory=list)
+    lines: list[CallerSaid] = field(default_factory=list)
+    asked: int = 0  # times the caller's model was asked what to say
 
     @property
     def passed(self) -> bool:
@@ -252,8 +263,11 @@ async def run_script(
     store_path: Path,
     log: CallLog,
     observer: CallObserver | None = None,
+    brain: CallerBrain | None = None,
 ) -> ScriptRun:
-    """Play the caller's lines through a real conversation and check where it ended up.
+    """Play the caller's lines through a real conversation and check where it ended up. With a
+    `brain`, a reply that asks something the next line doesn't answer gets the caller's model's
+    answer first (caller_brain.py).
 
     The store at `store_path` should be new: the script's setup and expectations assume an
     empty diary. The call goes into `log`."""
@@ -269,39 +283,66 @@ async def run_script(
     greeting = conversation.greeting()
     if observer:
         observer.greeting(greeting)
-    for turn in script.turns:
+    said: list[tuple[str, str]] = [("receptionist", greeting)]
+    lines: list[CallerSaid] = []
+    follow = FollowUps(brain, script.caller) if brain is not None else None
+
+    async def say(text: str, interrupt_after_words: int | None) -> tuple[str, bool]:
+        """One caller line and the reply to it, or as much of it as was heard."""
+        if observer:
+            observer.caller(text)
+        said.append(("caller", text))
+        heard: list[str] = []
+        cut = False
+        async with aclosing(conversation.turn(text)) as events:
+            async for event in events:
+                if observer:
+                    observer.event(event)
+                if isinstance(event, Say):
+                    heard.append(event.text)
+                    words = "".join(heard).split()
+                    if interrupt_after_words is not None and len(words) >= interrupt_after_words:
+                        cut = True
+                        break
+        reply = "".join(heard).strip()
+        if cut:
+            assert interrupt_after_words is not None
+            reply = " ".join(reply.split()[:interrupt_after_words])
+            conversation.interrupted(reply)
+            if observer:
+                observer.note("the caller talks over the receptionist")
+        said.append(("receptionist", reply))
+        return reply, cut
+
+    turns = script.turns
+    for number, turn in enumerate(turns, start=1):
         if conversation.ended:
             break
         if not turn.caller.strip():
             line = conversation.caller_silent()
+            said.append(("receptionist", line))
             if observer:
                 observer.note("the caller says nothing")
                 observer.event(Say(line))
                 observer.event(TurnEnded(line, None, failed=False))
             continue
-        if observer:
-            observer.caller(turn.caller)
-        heard: list[str] = []
-        cut = False
-        async with aclosing(conversation.turn(turn.caller)) as events:
-            async for event in events:
-                if observer:
-                    observer.event(event)
-                if isinstance(event, Say) and turn.interrupt_after_words is not None:
-                    heard.append(event.text)
-                    words = "".join(heard).split()
-                    if len(words) >= turn.interrupt_after_words:
-                        cut = True
-                        break
-        if cut:
-            assert turn.interrupt_after_words is not None
-            words = "".join(heard).split()[: turn.interrupt_after_words]
-            conversation.interrupted(" ".join(words))
+        lines.append(CallerSaid(turn.caller, number))
+        reply, cut = await say(turn.caller, turn.interrupt_after_words)
+        following = turns[number] if number < len(turns) else None
+        if cut or follow is None or (following is not None and not following.caller.strip()):
+            continue  # cut in on, no caller's model, or the script wants a silence next
+        while not conversation.ended:
+            extra = await follow.answer(said, reply, following.caller if following else None)
+            if extra is None:
+                break
             if observer:
-                observer.note("the caller talks over the receptionist")
+                observer.note("the caller answers what their next line doesn't")
+            lines.append(CallerSaid(extra, None, generated=True))
+            reply, _ = await say(extra, None)
     outcome = conversation.finish()
     problems = check(script.expect, store, outcome, conversation)
-    return ScriptRun(script, conversation.recorder.id, outcome, problems)
+    asked = follow.asked if follow is not None else 0
+    return ScriptRun(script, conversation.recorder.id, outcome, problems, lines, asked)
 
 
 def check(
