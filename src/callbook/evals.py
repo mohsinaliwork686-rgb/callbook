@@ -46,7 +46,7 @@ from callbook.caller_brain import (
     ModelCaller,
     NextLine,
 )
-from callbook.calls import CallLog
+from callbook.calls import CallLog, CallRecord
 from callbook.claude import DEFAULT_MODEL, MAX_TOKENS, ClaudeLLM, claude_client, has_credentials
 from callbook.clock import FixedClock, SystemClock
 from callbook.config import Settings
@@ -110,14 +110,9 @@ NO_DEEPGRAM = (
     "shell with `read -s`, never from a file)"
 )
 
-# The calls whose provider streams the voice run records for the replay tests, when they run: a
-# booking, a caller who talks over the reply, a message taken and a hand-over.
-RECORD = (
-    "book-basic-service-thursday",
-    "book-caller-interrupts",
-    "not-covered-stock",
-    "handover-asks-for-person",
-)
+# Every voice call's provider streams are kept here, a folder per run named after its results file,
+# for looking into what happened. They stay out of git: only the replay fixtures are committed.
+RECORDINGS = Path("eval/recordings")
 
 # For the estimates only, guesses rather than measurements: what one model call writes (low
 # effort's thinking, then a sentence or a tool call), what a tool result adds to the next
@@ -554,8 +549,11 @@ class LiveServices:
 class VoiceRunOptions:
     channel: str = "browser"
     audio: Path = AUDIO
-    record: Sequence[str] = RECORD
+    # Calls also written over their replay fixtures (tests/fixtures/recorded), only when named
+    # (--record), so a run never replaces a fixture by accident.
+    record: Sequence[str] = ()
     record_to: Path = RECORDED
+    recordings: Path | None = RECORDINGS  # where every call is recorded; None for nowhere
     silence_seconds: float = SILENCE_SECONDS
     max_call_seconds: float = 300.0
     speed: float = 1.0  # 1.0 is real time; tests run faster
@@ -572,16 +570,21 @@ async def voice_call(
     options: VoiceRunOptions,
     today: date,
     caller_brain: ModelCaller | None = None,
+    keep: Path | None = None,
 ) -> dict[str, Any] | None:
     """One scripted call by voice. None if the spend cap stopped it. With `caller_brain`, the
-    caller answers what their fixed lines don't, in lines Aura speaks there and then."""
+    caller answers what their fixed lines don't, in lines Aura speaks there and then. The call's
+    provider streams are recorded into `keep`, and into the fixtures if it is one of them."""
     audio_format = CHANNELS[options.channel]
     audio = {
         number: line_audio(options.audio, script.id, number, audio_format)
         for number, turn in enumerate(script.turns, start=1)
         if turn.caller.strip()
     }
-    recording = script.id in options.record
+    folders = [] if keep is None else [keep / script.id]
+    if script.id in options.record:
+        folders.append(options.record_to / script.id)
+    recording = bool(folders)
     sink: list[dict[str, Any]] | None = [] if recording else None
     speak_log: list[dict[str, Any]] | None = [] if recording else None
     llm = MeteredLLM(services.llm(sink), budget, max_tokens=MAX_TOKENS)
@@ -676,14 +679,18 @@ async def voice_call(
         "caller_gave_up": report.gave_up,
         "turns": voice_turns(record),
         "barge_ins": record.barge_ins(),
-        "silence_prompts": sum(
-            1 for e in record.events if e.kind == "stage" and e.data.get("name") == "silence"
-        ),
+        "silence_prompts": stages(record, "silence"),
+        # What the session did about the line: a reply carried on after a barge-in that led
+        # nowhere, one unsure word that didn't stop a reply, a piece of speech tried again, and
+        # the short line said when it failed twice.
+        "resumed": stages(record, "resume"),
+        "stray_words": stages(record, "stray_word"),
+        "speech_retries": stages(record, "speech_retry"),
+        "speech_fallbacks": stages(record, "speech_fallback"),
         "transcript": transcript(record),
         "recorded": None,
     }
-    if recording:
-        folder = options.record_to / script.id
+    for folder in folders:
         write_recorded_call(
             folder,
             call={
@@ -706,6 +713,10 @@ async def voice_call(
                 "said_to_the_model": [t["heard"] for t in data["turns"]],
                 "barge_ins": data["barge_ins"],
                 "silence_prompts": data["silence_prompts"],
+                "resumed": data["resumed"],
+                "stray_words": data["stray_words"],
+                "speech_retries": data["speech_retries"],
+                "speech_fallbacks": data["speech_fallbacks"],
                 "unmetered_model_calls": llm.unmetered,
                 "confirm_spelling": True,  # recorded with the booking tool's spelling check
             },
@@ -714,8 +725,13 @@ async def voice_call(
             speak=speak_log or [],
             audio=added,
         )
-        data["recorded"] = folder.as_posix()
+    if folders:
+        data["recorded"] = folders[0].as_posix()
     return data
+
+
+def stages(record: CallRecord, name: str) -> int:
+    return sum(1 for e in record.events if e.kind == "stage" and e.data.get("name") == name)
 
 
 def _added(lines: Sequence[SaidLine]) -> list[SaidLine]:
@@ -779,9 +795,15 @@ def run_voice_eval(
     )
     out.write("\n".join(describe_claude(claude, settings.model, max_claude)) + "\n")
     out.write("\n".join(describe_speech(speech, settings, max_deepgram)) + "\n")
-    recorded = [s.id for s in scripts if s.id in options.record]
-    if recorded:
-        out.write(f"  records the provider streams of {', '.join(recorded)}\n")
+    named = variant(settings, voice=True)
+    kind = "voice" if options.channel == "browser" else f"voice-{options.channel}"
+    path = results / results_name(kind, today, variant=named, sample=sample)
+    keep = None if options.recordings is None else options.recordings / path.stem
+    if keep is not None:
+        out.write(f"  records every call's provider streams in {keep.as_posix()} (not committed)\n")
+    fixtures = [s.id for s in scripts if s.id in options.record]
+    if fixtures:
+        out.write(f"  and replaces the replay fixtures of {', '.join(fixtures)}\n")
     if missing:
         out.write(
             f"no caller audio yet for {len(missing)} lines (first: {missing[0]}); run "
@@ -821,6 +843,7 @@ def run_voice_eval(
                     options=options,
                     today=today,
                     caller_brain=caller,
+                    keep=keep,
                 )
             except (ListenError, SpeakError) as exc:
                 return f"{script.id}: {exc}"
@@ -831,7 +854,6 @@ def run_voice_eval(
         return None
 
     failure = asyncio.run(go())
-    named = variant(settings, voice=True)
     data: dict[str, Any] = {
         "kind": "voice",
         "channel": options.channel,
@@ -846,8 +868,6 @@ def run_voice_eval(
         "calls": calls,
         "summary": summarise(calls, voice=True),
     }
-    kind = "voice" if options.channel == "browser" else f"voice-{options.channel}"
-    path = results / results_name(kind, today, variant=named, sample=sample)
     removed = write_results(path, data)
     if failure:
         print(f"callbook: stopped: {failure}", file=sys.stderr)

@@ -77,8 +77,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--record",
         action="append",
         metavar="CALL",
-        help="with --voice: record this call's provider streams for the replay tests "
-        "(default: four chosen calls; repeatable)",
+        help="with --voice: also write this call's recording over its replay fixture in "
+        "tests/fixtures/recorded (repeatable; every call is recorded in eval/recordings anyway)",
     )
     evaluate.add_argument("--no-record", action="store_true", help="with --voice: record nothing")
 
@@ -185,7 +185,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _eval(args: argparse.Namespace, settings: Settings) -> int:
-    from callbook.evals import RECORD, VoiceRunOptions, run_text_eval, run_voice_eval
+    from callbook.evals import RECORDINGS, VoiceRunOptions, run_text_eval, run_voice_eval
 
     business = load_business(settings.business_path)
     scripts = pick_scripts(load_scripts(args.folder, business), args.only)
@@ -209,8 +209,9 @@ def _eval(args: argparse.Namespace, settings: Settings) -> int:
     options = VoiceRunOptions(
         channel=args.channel,
         audio=args.audio,
-        record=() if args.no_record else tuple(args.record or RECORD),
+        record=() if args.no_record else tuple(args.record or ()),
         record_to=RECORDED,
+        recordings=None if args.no_record else RECORDINGS,
         max_call_seconds=settings.max_call_seconds,
     )
     return run_voice_eval(

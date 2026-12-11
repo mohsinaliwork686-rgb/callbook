@@ -15,3 +15,5 @@ dist/
 *.db-shm
 # Runs of only some scripted calls (callbook eval --only ...): smoke tests, not results.
 eval/results/*-sample.json
+# Every voice call's provider streams, for looking into a run; only tests/fixtures/recorded is kept.
+eval/recordings/

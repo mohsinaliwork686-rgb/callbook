@@ -202,6 +202,8 @@ def summarise(calls: Sequence[dict[str, Any]], *, voice: bool) -> dict[str, Any]
         summary["caller_model"][key] = round(total, 6) if key.endswith("usd") else total
     summary["turns_heard"] = len(turns)
     summary["barge_ins"] = sum(c["barge_ins"] for c in calls)
+    for key in ("resumed", "stray_words", "speech_retries", "speech_fallbacks"):
+        summary[key] = sum(c.get(key, 0) for c in calls)
     return summary
 
 
@@ -318,6 +320,12 @@ def describe_run(data: dict[str, Any], path: Path | None = None) -> list[str]:
             f"  {s['lines_said']} lines said, heard as {s['turns_heard']} turns; "
             f"{s['barge_ins']} barge-ins"
         )
+        if "speech_retries" in s:
+            lines.append(
+                f"  carried on after a barge-in that led nowhere {s['resumed']} times; "
+                f"{s['stray_words']} unsure words ignored; speech tried again "
+                f"{s['speech_retries']} times, the fallback line said {s['speech_fallbacks']} times"
+            )
     caller = s.get("caller_model")
     if caller and caller["asked"]:
         spoken = ""

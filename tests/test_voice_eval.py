@@ -111,6 +111,7 @@ def run(
             audio=tmp_path / "audio",
             record=record,
             record_to=tmp_path / "recorded",
+            recordings=tmp_path / "recordings",
             silence_seconds=1.0,
             max_call_seconds=60,
             speed=25.0,
@@ -161,14 +162,23 @@ def test_scripted_calls_by_voice_reach_their_end_states_measured_and_scrubbed(
     assert "encoding=linear16" in deepgram.urls[0] and "endpointing=300" in deepgram.urls[0]
     assert deepgram.headers[0] == {"Authorization": "Token dg-test-key"}
     assert "voice, browser format" in out and "right end state: 4 of 4" in out
+    # Nothing went wrong with the voice, so nothing was tried again.
+    assert summary["speech_retries"] == summary["speech_fallbacks"] == 0
+    assert "speech tried again 0 times" in out
     # The caller's model was asked after the questions, kept to the fixed lines, and said none.
     assert summary["caller_model"]["asked"] > 0 and summary["caller_model"]["lines_added"] == 0
     assert not any(line["generated"] for c in data["calls"] for line in c["lines"])
 
+    # Every call was recorded in a folder named after the results file; only the two asked for
+    # went over their replay fixtures.
+    run_folder = tmp_path / "recordings" / path.stem
+    assert sorted(p.name for p in run_folder.iterdir()) == sorted(CHOSEN)
+    assert booking["recorded"] == (run_folder / booking["id"]).as_posix()
+    assert sorted(p.name for p in (tmp_path / "recorded").iterdir()) == CHOSEN[:2]
     # Nothing written keeps an identifier of the account: not the results, not the manifest,
-    # not the two recorded calls, though every provider stream carried them.
+    # not the recorded calls, though every provider stream carried them.
     written = [p for p in tmp_path.rglob("*") if p.suffix in (".json", ".jsonl")]
-    assert len(written) == 1 + 1 + 2 * 4
+    assert len(written) == 1 + 1 + 4 * 4 + 2 * 4
     for path in written:
         text = path.read_text()
         for identifier in IDENTIFIERS:
