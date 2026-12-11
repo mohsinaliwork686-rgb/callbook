@@ -6,7 +6,13 @@ from typing import Any
 
 
 def results(
-    text: str, *, final: bool, speech_final: bool = False, start: float = 0.0, end: float = 1.0
+    text: str,
+    *,
+    final: bool,
+    speech_final: bool = False,
+    start: float = 0.0,
+    end: float = 1.0,
+    confidence: float = 0.98,
 ) -> dict[str, Any]:
     """A `Results` message: the transcript, its words with times, and the two flags."""
     words = text.split()
@@ -22,7 +28,7 @@ def results(
             "alternatives": [
                 {
                     "transcript": text,
-                    "confidence": 0.98,
+                    "confidence": confidence,
                     "words": [
                         {
                             "word": w.lower().strip(",.?!"),

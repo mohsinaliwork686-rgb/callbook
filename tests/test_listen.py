@@ -131,13 +131,14 @@ def test_silence_and_interim_guesses_alone_never_end_a_turn() -> None:
     events = feed_all(
         [
             results("", final=True, speech_final=True),  # a pause with nothing said
-            results("um", final=False),
+            results("um", final=False, confidence=0.41),
             utterance_end(1.0),  # nothing final collected
             {"type": "Metadata", "request_id": "x"},
         ]
     )
     assert finished(events) == []
-    assert [e for e in events if isinstance(e, Words)] == [Words("um", False)]
+    # The guess's confidence comes with it, for the session to tell a stray word from speech.
+    assert [e for e in events if isinstance(e, Words)] == [Words("um", False, 0.41)]
 
 
 def test_turns_follow_one_another() -> None:

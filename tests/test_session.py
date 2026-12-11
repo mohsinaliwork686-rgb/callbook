@@ -249,6 +249,38 @@ def test_talking_over_a_reply_stops_the_model_the_voice_and_the_buffer(
     assert call.stages().count("reply_played") == 1  # reply 3's; reply 2 was never finished
 
 
+def test_one_unsure_interim_word_doesnt_stop_the_reply_but_a_sure_one_does(
+    parts: tuple[Path, Business, FixedClock],
+) -> None:
+    long = "We have nine. Then half past nine, ten, half past ten, eleven and half past eleven."
+    llm = ScriptedLLM.of(
+        [ScriptedReply(long), ScriptedReply("You're welcome."), ScriptedReply("Friday, yes.")]
+    )
+    call = Call(*parts, llm, playback=Playback(speed=0.1))
+
+    async def run() -> None:
+        task = call.start()
+        await until(lambda: call.played("1.end"))
+        call.listener.say(*turn("Basic service Thursday?"))
+        await until(lambda: call.played("2.0"))
+        call.listener.say(Words("Zero", final=False, confidence=0.42))  # noise on the line
+        await until(lambda: call.played("2.end"))
+        call.listener.say(*turn("Thanks."))
+        await until(lambda: ("mark", "3.0") in call.playback.log)
+        call.listener.say(Words("Sorry", final=False, confidence=0.93))  # the caller cuts in
+        await until(lambda: ("clear", None) in call.playback.log)
+        call.listener.say(*turn("Sorry, Friday?"))
+        await until(lambda: call.played("4.end"))
+        call.listener.finish()
+        await task
+
+    asyncio.run(run())
+    stray = [e.data for e in call.record().events if e.data.get("name") == "stray_word"]
+    assert stray == [{"name": "stray_word", "text": "Zero", "confidence": 0.42}]
+    assert call.record().barge_ins() == 1  # only the sure word stopped a reply
+    assert not call.conversation.failed and len(llm.requests) == 3
+
+
 def test_talking_over_a_finished_reply_still_playing_adds_a_note(
     parts: tuple[Path, Business, FixedClock],
 ) -> None:

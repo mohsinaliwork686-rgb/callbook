@@ -43,6 +43,7 @@ CLOSE_STREAM = {"type": "CloseStream"}
 class Words:
     text: str
     final: bool
+    confidence: float | None = None  # Deepgram's, for the whole guess; None when not given
 
 
 @dataclass(frozen=True)
@@ -151,7 +152,8 @@ class TurnDetector:
         final = bool(message.get("is_final"))
         events: list[ListenEvent] = []
         if text:
-            events.append(Words(text, final))
+            confidence = best.get("confidence")
+            events.append(Words(text, final, None if confidence is None else float(confidence)))
             words = best.get("words") or []
             if words and "end" in words[-1]:
                 self.last_word_end = float(words[-1]["end"])

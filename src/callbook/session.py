@@ -11,7 +11,10 @@ reply that is over, so they are ignored.
 
 Barge-in: the caller's words while a reply is still being written or played stop the model's
 stream (closing the turn's generator closes it), stop the voice, clear the caller's buffer, and
-tell the conversation the words that were heard.
+tell the conversation the words that were heard. One interim word that the speech-to-text isn't
+sure of doesn't: on Thursday's voice run a stray "Zero", a second after the caller had finished,
+stopped a reply before it said anything. Real speech brings more words within a moment, and those
+stop the reply.
 
 Times go into the call log as stages, in milliseconds from the moment the caller finished
 speaking: `caller_finished` (with where in the audio their last word ended, and when the audio
@@ -36,6 +39,7 @@ from callbook.tools import HandOver
 
 SILENCE_SECONDS = 8.0
 MAX_CALL_SECONDS = 300.0  # five minutes: the demo's limit (plan, section 10)
+STRAY_CONFIDENCE = 0.6  # one interim word guessed below this doesn't stop a reply
 
 
 class Transport(Protocol):
@@ -215,7 +219,10 @@ class CallSession:
         elif isinstance(event, Words):
             self._cancel_silence()
             if event.text and self.speaking:
-                await self._barge_in(event.text)
+                if _stray(event):
+                    self.recorder.stage("stray_word", text=event.text, confidence=event.confidence)
+                else:
+                    await self._barge_in(event.text)
             await self.transport.send_event(
                 {"type": "caller", "text": event.text, "final": event.final}
             )
@@ -473,3 +480,14 @@ class CallSession:
         if self._turn_started is None:
             return
         self.recorder.stage(name, ms=round((self.monotonic() - self._turn_started) * 1000, 1))
+
+
+def _stray(words: Words) -> bool:
+    """One interim word the speech-to-text isn't sure of: more often noise on the line than the
+    caller cutting in. A listener that gives no confidence (the scripted caller) is believed."""
+    return (
+        not words.final
+        and words.confidence is not None
+        and words.confidence < STRAY_CONFIDENCE
+        and len(words.text.split()) == 1
+    )
