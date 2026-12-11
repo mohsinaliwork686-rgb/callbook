@@ -49,10 +49,11 @@ class ClaudeLLM:
             "max_tokens": self.max_tokens,
             "system": request.system,
             "messages": request.messages,
-            "tools": request.tools,
             "output_config": {"effort": self.effort},
             "cache_control": {"type": "ephemeral"},
         }
+        if request.tools:  # a request with no tools leaves the field out
+            args["tools"] = request.tools
         if self.thinking == "disabled":
             args["thinking"] = {"type": "disabled"}
         return args

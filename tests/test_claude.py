@@ -49,6 +49,13 @@ def run(llm: ClaudeLLM, req: ModelRequest) -> list[TextDelta | ModelTurn]:
     return asyncio.run(go())
 
 
+def test_a_request_with_no_tools_leaves_them_out(business: Business) -> None:
+    recorded = Recorded([TEXT_TURN])
+    run(ClaudeLLM(recorded.client()), ModelRequest(request(business).system, [], []))
+    [body] = recorded.bodies
+    assert "tools" not in body
+
+
 def test_the_request_has_the_planned_settings(business: Business) -> None:
     recorded = Recorded([TEXT_TURN])
     run(ClaudeLLM(recorded.client()), request(business))
