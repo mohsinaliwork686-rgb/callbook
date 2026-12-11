@@ -338,9 +338,9 @@ def describe_claude(est: ClaudeEstimate, model: str, cap: float) -> list[str]:
     if est.caller_calls:
         lines.append(
             f"    the caller's model ({CALLER_MODEL}, {CALLER_EFFORT} effort): asked about "
-            f"{est.caller_calls} times, after replies that ask something, about "
-            f"${est.caller_cost:.3f}; about {est.added_lines} lines of its own expected (at "
-            f"most {MAX_EXTRA_LINES} a call), each a model call more, counted above"
+            f"{_count(est.caller_calls, 'time')}, after replies that ask something, about "
+            f"${est.caller_cost:.3f}; about {_count(est.added_lines, 'line')} of its own expected "
+            f"(at most {MAX_EXTRA_LINES} a call), each a model call more, counted above"
         )
     return lines + [
         f"    about ${est.cost:.3f} in all with the prompt cache working as planned, "
@@ -349,6 +349,10 @@ def describe_claude(est: ClaudeEstimate, model: str, cap: float) -> list[str]:
         f"    hard cap ${cap:.2f} (--max-claude): the run stops before any model call that "
         "could pass it",
     ]
+
+
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
 def describe_speech(est: SpeechEstimate, settings: Settings, cap: float) -> list[str]:
