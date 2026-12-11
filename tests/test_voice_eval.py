@@ -17,9 +17,10 @@ from callbook.business import Business
 from callbook.config import Settings
 from callbook.evals import LiveServices, VoiceRunOptions, run_voice_eval
 from callbook.recording import RecordingTransport, caller_audio, read_recorded_call
-from callbook.scripts import CallScript, load_scripts, pick_scripts
+from callbook.scripts import CallScript, load_scripts, parse_script, pick_scripts
 from callbook.scrub import REMOVED
 from callbook.voices import run_voices
+from tests.claude_stream import Recorded, Streamed
 from tests.replay_kit import (
     can_replay_whole,
     heard_turns,
@@ -28,7 +29,8 @@ from tests.replay_kit import (
     replay_speak,
     replay_whole,
 )
-from tests.voice_kit import IDENTIFIERS, Deepgram, claude_for, tone_voice
+from tests.test_caller_brain import BOOK, SPELL
+from tests.voice_kit import IDENTIFIERS, Deepgram, claude_for, message_id, tone_voice
 
 CALLS = Path(__file__).resolve().parents[1] / "eval" / "calls"
 TODAY = date(2026, 12, 10)
@@ -40,7 +42,12 @@ CHOSEN = [
 ]
 
 
-def make_audio(scripts: list[CallScript], root: Path) -> None:
+def keeps_to_the_lines() -> Recorded:
+    """The caller's model, always happy with the fixed line."""
+    return Recorded([Streamed([("text", "NEXT")], output_tokens=3)] * 60)
+
+
+def make_audio(scripts: list[CallScript], root: Path, only: list[str] = CHOSEN) -> None:
     synthesize, _ = tone_voice()
     assert (
         run_voices(
@@ -48,7 +55,7 @@ def make_audio(scripts: list[CallScript], root: Path) -> None:
             root,
             api_key=None,
             yes=True,
-            only=CHOSEN,
+            only=only,
             voice=None,
             max_deepgram=1.0,
             out=io.StringIO(),
@@ -71,16 +78,26 @@ def run(
     business: Business,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    caller: Recorded | None = None,
+    claude: Recorded | None = None,
+    heard: list[str] | None = None,
+    record: tuple[str, ...] = ("book-basic-service-thursday", "book-caller-interrupts"),
     **kw: float,
 ) -> tuple[int, str, Deepgram, Path]:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-no-key")
-    make_audio(scripts, tmp_path / "audio")
+    make_audio(scripts, tmp_path / "audio", [s.id for s in chosen])
     settings = Settings(db_path=tmp_path / "log.db", deepgram_api_key="dg-test-key")
     deepgram = Deepgram(chosen, BROWSER)
+    if heard is not None:
+        deepgram.queue[0] = heard
+    synthesize, _ = tone_voice()
     services = LiveServices(
         settings,
         connect=deepgram.connect(),
-        transport=RecordingTransport(claude_for(chosen).transport()),
+        transport=RecordingTransport((claude or claude_for(chosen)).transport()),
+        caller_transport=(caller or keeps_to_the_lines()).transport(),
+        synthesize=synthesize,
     )
     out = io.StringIO()
     code = run_voice_eval(
@@ -92,7 +109,7 @@ def run(
         sample=True,
         options=VoiceRunOptions(
             audio=tmp_path / "audio",
-            record=("book-basic-service-thursday", "book-caller-interrupts"),
+            record=record,
             record_to=tmp_path / "recorded",
             silence_seconds=1.0,
             max_call_seconds=60,
@@ -144,6 +161,9 @@ def test_scripted_calls_by_voice_reach_their_end_states_measured_and_scrubbed(
     assert "encoding=linear16" in deepgram.urls[0] and "endpointing=300" in deepgram.urls[0]
     assert deepgram.headers[0] == {"Authorization": "Token dg-test-key"}
     assert "voice, browser format" in out and "right end state: 4 of 4" in out
+    # The caller's model was asked after the questions, kept to the fixed lines, and said none.
+    assert summary["caller_model"]["asked"] > 0 and summary["caller_model"]["lines_added"] == 0
+    assert not any(line["generated"] for c in data["calls"] for line in c["lines"])
 
     # Nothing written keeps an identifier of the account: not the results, not the manifest,
     # not the two recorded calls, though every provider stream carried them.
@@ -241,3 +261,71 @@ def test_missing_caller_audio_is_reported_before_anything_is_sent(
         options=VoiceRunOptions(audio=tmp_path / "nowhere"),
     )
     assert code == 2 and "run `callbook voices --yes` first" in out.getvalue()
+
+
+def test_the_callers_model_answers_by_voice_and_its_line_is_recorded(
+    business: Business, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = parse_script(SPELL, business, source="spell")
+    first, last = (t.caller for t in script.turns)
+    claude = Recorded(
+        [
+            Streamed([("text", "Sure. How do you spell your surname?")]),
+            Streamed(
+                [("text", "Thanks. Thursday at ten for Zoe Pedal, P-E-D-A-L. Shall I book it?")]
+            ),
+            Streamed([("tool_use", ("toolu_1", BOOK.name, BOOK.input))], stop_reason="tool_use"),
+            Streamed([("text", "Booked.")]),
+        ],
+        message_id=message_id,
+    )
+    caller = Recorded([Streamed([("text", "P-E-D-A-L.")]), *keeps_to_the_lines().responses])
+    code, out, deepgram, path = run(
+        [script],
+        [script],
+        business,
+        tmp_path,
+        monkeypatch,
+        caller=caller,
+        claude=claude,
+        heard=[first, "P-E-D-A-L.", last],
+        record=(script.id,),
+    )
+    assert code == 0, out
+    [call] = json.loads(path.read_text())["calls"]
+    assert call["outcome"] == "booked" and call["passed"]
+    assert [(line["said"], line["generated"]) for line in call["lines"]] == [
+        (first, False),
+        ("P-E-D-A-L.", True),
+        (last, False),
+    ]
+    assert all(line["wait_ms"] > 0 for line in call["lines"])
+    model = call["caller_model"]
+    assert model["asked"] == len(caller.bodies) == 2 and model["lines_added"] == 1
+    assert model["speech_characters"] == len("P-E-D-A-L.") and model["speech_cost_usd"] > 0
+    # The receptionist heard the spelling as a turn of its own, and booked under it.
+    assert [t["heard"] for t in call["turns"]] == [first, "P-E-D-A-L.", last]
+    assert "<caller_facts>" in caller.bodies[0]["messages"][0]["content"]
+    assert len(claude.bodies) == 4  # the caller's model went through its own client
+    assert "Aura spoke them at run time, 10 characters" in out
+
+    # The recording keeps the added line's audio, so the caller's stream rebuilds exactly and
+    # the whole call replays to the same booking.
+    folder = tmp_path / "recorded" / script.id
+    recorded = read_recorded_call(folder)
+    added = [line for line in recorded.call["caller"]["lines"] if line.get("generated")]
+    assert added == [
+        {
+            "turn": None,
+            "at_bytes": added[0]["at_bytes"],
+            "generated": True,
+            "said": "P-E-D-A-L.",
+            "audio": "caller-added-1.wav",
+        }
+    ]
+    assert (folder / "caller-added-1.wav").exists()
+    audio = caller_audio(recorded, tmp_path / "audio")
+    assert audio == bytes(deepgram.ears[0].audio)
+    assert can_replay_whole(recorded)
+    ended = replay_whole(recorded, script, business, tmp_path / "audio", tmp_path)
+    assert ended["outcome"] == "booked"

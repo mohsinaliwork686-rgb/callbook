@@ -14,6 +14,11 @@ played (at Aura's pace, about 2.5 words a second). A silent turn says nothing an
 whatever the receptionist says next. A moment after the last line's answer they hang up, unless
 the receptionist has ended the call already (a hand-over, or goodbye after a silence).
 
+When an answer asks something, the caller's model (caller_brain.py) may say a line of its own
+first, from the script's facts: it is spoken by Aura's REST voice there and then, in the caller's
+voice, and goes down the line like any other. The words of each reply come from the page events,
+as the demo page shows them.
+
 Two times come out for every line, both on the same clock: when the caller's last word went down
 the line (where the line's speech ends, found in its audio) and when the next reply's first audio
 came back. The difference is the caller's view of the wait, which includes the end-of-speech
@@ -24,13 +29,19 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time as timer
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from callbook.audio import AudioFormat, silence
+from callbook.caller_brain import FollowUps
 from callbook.scripts import CallScript
 from callbook.session import CallSession
+from callbook.speak import SpeakError
+from callbook.spend import BudgetStop
+
+# A line the caller's model added, spoken: its audio in the call's format, and where speech ends.
+Synthesize = Callable[[str], Awaitable[tuple[bytes, float | None]]]
 
 WORDS_PER_SECOND = 2.5  # how fast Aura speaks a reply, to know when a caller who cuts in does
 ANSWER_PAUSE = 0.6  # seconds a caller takes to start answering once the receptionist stops
@@ -55,6 +66,7 @@ class Line:
         self.first_audio: dict[int, float] = {}  # reply number: when its first audio came
         self.played: dict[int, float] = {}  # reply number: when it finished playing
         self.turn_replies: set[int] = set()  # replies to the caller's words, not fixed lines
+        self.reply_text: dict[int, str] = {}  # reply number: its words, from the page events
         self.audio_bytes = 0
         self._reply = 0  # the reply now arriving, from the page events
         self._until = 0.0  # when what was sent will have played, on the event loop's clock
@@ -92,7 +104,9 @@ class Line:
             # A reply carried on after a barge-in that led nowhere: it answers the caller too.
             self.turn_replies.add(int(event["reply"]))
         elif event.get("type") == "agent":
-            self._reply = max(self._reply, int(event.get("reply", 0)))
+            number = int(event.get("reply", 0))
+            self._reply = max(self._reply, number)
+            self.reply_text[number] = self.reply_text.get(number, "") + str(event.get("text", ""))
 
     # ------------------------------------------------------------------ waiting on it
 
@@ -164,10 +178,13 @@ class Line:
 
 @dataclass
 class SaidLine:
-    turn: int  # the script's turn, from 1
+    turn: int | None  # the script's turn, from 1; None for a line the caller's model added
     at_bytes: int  # where in the caller's audio stream it starts
     size: int
     speech_ends: float | None  # seconds into the line's audio
+    text: str = ""
+    generated: bool = False
+    audio: bytes = b""  # a generated line's audio, for the call's recording
     replies_before: int = 0  # the session's replies when the caller started the line
     finished_at: float | None = None  # when its last word went down the line
     answered_at: float | None = None  # when the next reply's first audio came back
@@ -186,6 +203,7 @@ class CallerReport:
     audio_bytes: int = 0
     gave_up: bool = False
     hung_up: bool = False
+    problems: list[str] = field(default_factory=list)  # a line of their own that couldn't be said
 
 
 class VoiceCaller:
@@ -203,6 +221,8 @@ class VoiceCaller:
         wait_limit: float = WAIT_LIMIT,
         words_per_second: float = WORDS_PER_SECOND,
         speed: float = 1.0,
+        follow: FollowUps | None = None,
+        synthesize: Synthesize | None = None,
     ) -> None:
         self.script = script
         self.audio = audio  # turn: (audio in the call's format, where its speech ends)
@@ -214,6 +234,9 @@ class VoiceCaller:
         self.wait_limit = wait_limit
         self.words_per_second = words_per_second
         self.speed = speed  # 1.0 is real time; tests run faster
+        self.follow = follow if synthesize is not None else None
+        self.synthesize = synthesize
+        self.heard: list[tuple[str, str]] = []  # the call as the caller had it, for their model
         self.report = CallerReport()
         self.ended = asyncio.Event()  # the harness sets it when the session has ended the call
         self.error: Exception | None = None  # what stopped the microphone (the spend cap)
@@ -237,18 +260,22 @@ class VoiceCaller:
     async def _converse(self) -> None:
         if not await self._answer_after(0):  # the greeting
             return
+        self._heard_reply(0)
         cut_in = False
         turns = self.script.turns
         for number, turn in enumerate(turns, start=1):
             if self.ended.is_set():
                 return
             if not turn.caller.strip():
-                if not await self._answer_after(self.session.replies):
+                before = self.session.replies
+                if not await self._answer_after(before):
                     return
+                self._heard_reply(before)
                 continue
             if not cut_in:
                 await self._sleep(self.pause)
-            said = self._say(number, cut_in=cut_in)
+            audio, ends = self.audio[number]
+            said = self._say(number, turn.caller, audio, ends, cut_in=cut_in)
             if not await self._spoken(said):
                 return
             following = turns[number] if number < len(turns) else None
@@ -258,7 +285,13 @@ class VoiceCaller:
                 assert words is not None
                 if not await self._cut_into_answer(said, words):
                     return
-            elif not await self._answer_after(said.replies_before, said):
+                continue
+            if not await self._answer_after(said.replies_before, said):
+                return
+            reply = self._heard_reply(said.replies_before)
+            next_line = following.caller if following is not None else None
+            silence_next = next_line is not None and not next_line.strip()
+            if not silence_next and not await self._follow_up(reply, next_line):
                 return
         # A moment after the last answer, as a person would; by then a receptionist who has put
         # the call through or said goodbye has ended it.
@@ -266,6 +299,41 @@ class VoiceCaller:
         if not self.ended.is_set() and not self.session.ended_by:
             self.report.hung_up = True
             self.session.hang_up()
+
+    async def _follow_up(self, reply: str, next_line: str | None) -> bool:
+        """Lines of the caller's own, while their model has something to say to the answer
+        before the next fixed line. False if the call ended or the caller gave up."""
+        if self.follow is None or self.synthesize is None:
+            return True
+        while not self.ended.is_set():
+            try:
+                extra = await self.follow.answer(self.heard, reply, next_line)
+                if extra is None:
+                    return True
+                audio, ends = await self.synthesize(extra)
+            except SpeakError as exc:
+                self.report.problems.append(f"a line of the caller's own couldn't be said: {exc}")
+                return True  # the fixed line, then
+            except BudgetStop as exc:  # the spend cap: end the call, as the microphone does
+                self.error = exc
+                self.ended.set()
+                self.session.hang_up()
+                return False
+            await self._sleep(self.pause)
+            said = self._say(None, extra, audio, ends, cut_in=False)
+            if not await self._spoken(said):
+                return False
+            if not await self._answer_after(said.replies_before, said):
+                return False
+            reply = self._heard_reply(said.replies_before)
+        return False
+
+    def _heard_reply(self, replies: int) -> str:
+        """The words of the reply that answered, as the caller heard them."""
+        number = self.line.played_after(replies)
+        text = self.line.reply_text.get(number, "").strip() if number is not None else ""
+        self.heard.append(("receptionist", text))
+        return text
 
     async def _spoken(self, said: SaidLine) -> bool:
         """Wait until the line's last word has gone down the line."""
@@ -308,9 +376,20 @@ class VoiceCaller:
             return False
         return not self.ended.is_set() or bool(ready())
 
-    def _say(self, turn: int, *, cut_in: bool) -> SaidLine:
-        audio, ends = self.audio[turn]
-        said = SaidLine(turn, self._sent + len(self._queue), len(audio), ends, cut_in=cut_in)
+    def _say(
+        self, turn: int | None, text: str, audio: bytes, ends: float | None, *, cut_in: bool
+    ) -> SaidLine:
+        said = SaidLine(
+            turn,
+            self._sent + len(self._queue),
+            len(audio),
+            ends,
+            text=text,
+            generated=turn is None,
+            audio=audio if turn is None else b"",
+            cut_in=cut_in,
+        )
+        self.heard.append(("caller", text))
         # Replies from here on may answer this line; any before it can't.
         said.replies_before = self.session.replies
         self._queue.extend(audio)

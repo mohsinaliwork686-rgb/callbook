@@ -1,5 +1,6 @@
 """The simulated line and caller of the voice runs: playback in real time, marks back as it is
-reached, clear, and a caller who gives up when nobody answers."""
+reached, clear, a caller who gives up when nobody answers, and what happens when a line of the
+caller's own can't be said."""
 
 from __future__ import annotations
 
@@ -10,8 +11,11 @@ from typing import cast
 from callbook.audio import BROWSER
 from callbook.business import Business
 from callbook.caller import Line, SaidLine, VoiceCaller
+from callbook.caller_brain import CallerFacts, FollowUps, Said
 from callbook.scripts import load_scripts
 from callbook.session import CallSession
+from callbook.speak import SpeakError
+from callbook.spend import BudgetStop
 
 CALLS = Path(__file__).resolve().parents[1] / "eval" / "calls"
 
@@ -127,3 +131,46 @@ def test_a_lines_wait_is_from_its_last_word_to_the_first_sound() -> None:
     assert said.wait_ms is None
     said.finished_at, said.answered_at = 10.0, 10.85
     assert said.wait_ms == 850.0
+
+
+class Spells:
+    """A caller's model with one thing to say."""
+
+    async def answer(self, facts: CallerFacts, said: Said, next_line: str | None) -> str | None:
+        return "P-E-D-A-L."
+
+
+def voice_caller(business: Business, failure: Exception) -> tuple[VoiceCaller, Session]:
+    [script] = [s for s in load_scripts(CALLS, business) if s.id == "book-basic-service-thursday"]
+
+    async def synthesize(text: str) -> tuple[bytes, float | None]:
+        raise failure
+
+    session = Session()
+    caller = VoiceCaller(
+        script,
+        {},
+        Line(BROWSER),
+        cast(CallSession, session),
+        follow=FollowUps(Spells(), CallerFacts(wants="a service", name="Zoe Pedal")),
+        synthesize=synthesize,
+    )
+    return caller, session
+
+
+def test_a_line_of_their_own_that_aura_cant_say_falls_back_to_the_fixed_line(
+    business: Business,
+) -> None:
+    caller, session = voice_caller(business, SpeakError("Aura said HTTP 503"))
+    assert asyncio.run(caller._follow_up("How do you spell it?", "Yes please.")) is True
+    assert caller.report.problems == [
+        "a line of the caller's own couldn't be said: Aura said HTTP 503"
+    ]
+    assert not caller.ended.is_set() and session.ended_by == ""
+
+
+def test_the_spend_cap_on_a_line_of_their_own_ends_the_call(business: Business) -> None:
+    caller, session = voice_caller(business, BudgetStop("stopped before a deepgram request"))
+    assert asyncio.run(caller._follow_up("How do you spell it?", "Yes please.")) is False
+    assert isinstance(caller.error, BudgetStop)
+    assert caller.ended.is_set() and session.ended_by == "caller hung up"

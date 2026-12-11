@@ -197,6 +197,9 @@ def summarise(calls: Sequence[dict[str, Any]], *, voice: bool) -> dict[str, Any]
     summary["stt_seconds"] = round(sum(c["stt_seconds"] for c in calls), 1)
     summary["tts_characters"] = sum(c["tts_characters"] for c in calls)
     summary["lines_said"] = sum(len(c["lines"]) for c in calls)
+    for key in ("speech_characters", "speech_cost_usd"):
+        total = sum(c.get("caller_model", {}).get(key, 0) for c in calls)
+        summary["caller_model"][key] = round(total, 6) if key.endswith("usd") else total
     summary["turns_heard"] = len(turns)
     summary["barge_ins"] = sum(c["barge_ins"] for c in calls)
     return summary
@@ -317,9 +320,15 @@ def describe_run(data: dict[str, Any], path: Path | None = None) -> list[str]:
         )
     caller = s.get("caller_model")
     if caller and caller["asked"]:
+        spoken = ""
+        if caller.get("speech_characters"):
+            spoken = (
+                f"; Aura spoke them at run time, {caller['speech_characters']} characters, "
+                f"{_usd(caller['speech_cost_usd'])}"
+            )
         lines.append(
             f"  the caller's model: asked {caller['asked']} times, added {caller['lines_added']} "
-            f"lines, {_usd(caller['cost_usd'])}"
+            f"lines, {_usd(caller['cost_usd'])}{spoken}"
         )
     spent = data.get("spend", {}).get("spent_usd", {})
     if spent:

@@ -14,10 +14,15 @@ A line is generated only when its file is missing or its words or voice have cha
 test and then the full run pay for each line once, and a run stopped by its cap picks up where it
 stopped. `manifest.json` lists every line: the script's words, what Aura was given, the voice, the
 characters billed, and each file's length and where its speech ends (for the caller's view of the
-wait)."""
+wait).
+
+A line the caller's model adds during a voice run (caller_brain.py) can't be made in advance: it
+is spoken through the same REST endpoint when it is needed, in the call's caller voice, and
+priced against the same cap first (`SpokenLines`)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import urllib.error
@@ -222,12 +227,12 @@ def aura_rest(api_key: str, *, timeout: float = 30.0) -> Synthesize:
     return synthesize
 
 
-def _clean_audio(body: bytes, audio_format: AudioFormat, line: CallerLine) -> bytes:
+def _clean_audio(body: bytes, audio_format: AudioFormat, what: str) -> bytes:
     data = wav_data(body)  # container=none should mean no header; drop one if it comes anyway
     if len(data) % audio_format.sample_width:
         data = data[:-1]
     if audio_format.seconds(len(data)) < 0.2:
-        raise SpeakError(f"Aura sent {len(data)} bytes for {line.call} line {line.turn}")
+        raise SpeakError(f"Aura sent {len(data)} bytes for {what}")
     return data
 
 
@@ -249,7 +254,8 @@ def generate(
     for line, channel in todo:
         audio_format = CHANNELS[channel]
         budget.spend("deepgram", speech_cost(line.characters, line.voice))
-        data = _clean_audio(synthesize(line.spoken, line.voice, audio_format), audio_format, line)
+        body = synthesize(line.spoken, line.voice, audio_format)
+        data = _clean_audio(body, audio_format, f"{line.call} line {line.turn}")
         path = root / line.path(channel)
         path.parent.mkdir(parents=True, exist_ok=True)
         if audio_format.encoding == "mulaw":
@@ -344,6 +350,40 @@ def run_voices(
         "of caller audio\n"
     )
     return 0 if stopped is None else 1
+
+
+def caller_voice(root: Path, call: str) -> str:
+    """The voice a call's caller lines were made in, for any line said in it at run time."""
+    for entry in read_manifest(root)["lines"]:
+        if entry["call"] == call:
+            return str(entry["voice"])
+    return CALLER_VOICES[0]
+
+
+@dataclass
+class SpokenLines:
+    """The lines the caller's model adds during a voice call, spoken by Aura's REST endpoint
+    there and then in the call's caller voice. Each is priced and checked against the cap before
+    it is asked for, from the same spoken form as the fixed lines."""
+
+    synthesize: Synthesize
+    voice: str
+    audio_format: AudioFormat
+    budget: Budget
+    characters: int = 0
+    cost: float = 0.0
+
+    async def __call__(self, text: str) -> tuple[bytes, float | None]:
+        """The line's audio in the call's format, and where its speech ends in seconds."""
+        spoken = spoken_form(text)
+        cost = speech_cost(len(spoken), self.voice)
+        self.budget.spend("deepgram", cost)
+        self.characters += len(spoken)
+        self.cost += cost
+        body = await asyncio.to_thread(self.synthesize, spoken, self.voice, self.audio_format)
+        data = _clean_audio(body, self.audio_format, "a line the caller's model added")
+        span = speech_span(as_pcm(data, self.audio_format), self.audio_format.sample_rate)
+        return data, None if span is None else span[1]
 
 
 def line_audio(

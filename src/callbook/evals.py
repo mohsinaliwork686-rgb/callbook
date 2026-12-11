@@ -31,16 +31,18 @@ from pathlib import Path
 from typing import Any, Protocol, TextIO
 
 import anthropic
+import httpx2
 
 from callbook.audio import AudioFormat
 from callbook.brain import MAX_MODEL_CALLS, STILL_THERE, Conversation, system_prompt
 from callbook.business import Business
-from callbook.caller import ANSWER_PAUSE, Line, VoiceCaller
+from callbook.caller import ANSWER_PAUSE, Line, SaidLine, VoiceCaller
 from callbook.caller_brain import (
     CALLER_EFFORT,
     CALLER_MAX_TOKENS,
     CALLER_MODEL,
     CallerBrain,
+    FollowUps,
     ModelCaller,
     NextLine,
 )
@@ -86,7 +88,17 @@ from callbook.spend import (
     worst_model_cost,
 )
 from callbook.tools import tool_schemas
-from callbook.voices import AUDIO, CHANNELS, CHARACTERS_PER_SECOND, line_audio, read_manifest
+from callbook.voices import (
+    AUDIO,
+    CHANNELS,
+    CHARACTERS_PER_SECOND,
+    SpokenLines,
+    Synthesize,
+    aura_rest,
+    caller_voice,
+    line_audio,
+    read_manifest,
+)
 
 NO_CREDENTIALS = (
     "callbook eval talks to Claude and needs ANTHROPIC_API_KEY in the environment "
@@ -321,7 +333,7 @@ def run_text_eval(
 
     async def go() -> None:
         live = client or claude_client()
-        caller = caller_model(caller_client or live, budget)
+        caller = caller_model(caller_llm(caller_client or live), budget)
         for script in scripts:
             llm = MeteredLLM(
                 ClaudeLLM(
@@ -361,10 +373,13 @@ def run_text_eval(
     return 0 if calls and all(c["passed"] for c in calls) and not budget.stopped else 1
 
 
-def caller_model(client: anthropic.AsyncAnthropic, budget: Budget) -> ModelCaller:
-    """The model playing the caller (caller_brain.py), on the same spend meter as the
-    receptionist, whatever model the receptionist runs on."""
-    llm = ClaudeLLM(client, model=CALLER_MODEL, effort=CALLER_EFFORT, thinking="adaptive")
+def caller_llm(client: anthropic.AsyncAnthropic) -> LLM:
+    """The model playing the caller (caller_brain.py), whatever model the receptionist runs on."""
+    return ClaudeLLM(client, model=CALLER_MODEL, effort=CALLER_EFFORT, thinking="adaptive")
+
+
+def caller_model(llm: LLM, budget: Budget) -> ModelCaller:
+    """The caller's model on the same spend meter as the receptionist."""
     return ModelCaller(MeteredLLM(llm, budget, max_tokens=CALLER_MAX_TOKENS))
 
 
@@ -457,10 +472,16 @@ class VoiceServices(Protocol):
 
     def llm(self, sink: list[dict[str, Any]] | None) -> LLM: ...
 
+    def caller_llm(self) -> LLM: ...
+
+    def synthesize(self, text: str, voice: str, audio_format: AudioFormat) -> bytes: ...
+
 
 class LiveServices:
     """Deepgram's streaming speech-to-text and Aura, and Claude through an HTTP transport that
-    can keep the response streams of the calls being recorded."""
+    can keep the response streams of the calls being recorded. The caller's model has a client
+    of its own, so its requests never land in a recording of the receptionist's, and the lines
+    it adds are spoken by Aura's REST endpoint."""
 
     def __init__(
         self,
@@ -468,6 +489,8 @@ class LiveServices:
         *,
         connect: Callable[..., Awaitable[Socket]] = connect,
         transport: RecordingTransport | None = None,
+        caller_transport: httpx2.AsyncBaseTransport | None = None,
+        synthesize: Synthesize | None = None,
     ) -> None:
         if not settings.deepgram_api_key:
             raise ValueError("the voice run needs DEEPGRAM_API_KEY")
@@ -480,6 +503,15 @@ class LiveServices:
         self.client = claude_client(
             http_client=anthropic.DefaultAsyncHttpxClient(transport=self.transport)
         )
+        self.caller_client = (
+            claude_client()
+            if caller_transport is None
+            else claude_client(
+                http_client=anthropic.DefaultAsyncHttpxClient(transport=caller_transport)
+            )
+        )
+        # Short: a line that won't come is dropped for the fixed line, not waited on.
+        self.aura = synthesize or aura_rest(self.key, timeout=10.0)
 
     async def listener(self, audio_format: AudioFormat) -> Listener:
         s = self.settings
@@ -511,6 +543,12 @@ class LiveServices:
         s = self.settings
         return ClaudeLLM(self.client, model=s.model, effort=s.effort, thinking=s.thinking)
 
+    def caller_llm(self) -> LLM:
+        return caller_llm(self.caller_client)
+
+    def synthesize(self, text: str, voice: str, audio_format: AudioFormat) -> bytes:
+        return self.aura(text, voice, audio_format)
+
 
 @dataclass
 class VoiceRunOptions:
@@ -533,8 +571,10 @@ async def voice_call(
     settings: Settings,
     options: VoiceRunOptions,
     today: date,
+    caller_brain: ModelCaller | None = None,
 ) -> dict[str, Any] | None:
-    """One scripted call by voice. None if the spend cap stopped it."""
+    """One scripted call by voice. None if the spend cap stopped it. With `caller_brain`, the
+    caller answers what their fixed lines don't, in lines Aura speaks there and then."""
     audio_format = CHANNELS[options.channel]
     audio = {
         number: line_audio(options.audio, script.id, number, audio_format)
@@ -575,7 +615,21 @@ async def voice_call(
         def meter(seconds: float) -> None:
             budget.spend("deepgram", listening_cost(seconds, services.stt_model))
 
-        caller = VoiceCaller(script, audio, line, session, on_frame=meter, speed=options.speed)
+        follow = None if caller_brain is None else FollowUps(caller_brain, script.caller)
+        spoken = SpokenLines(
+            services.synthesize, caller_voice(options.audio, script.id), audio_format, budget
+        )
+        asked_before = 0.0 if caller_brain is None else caller_brain.cost
+        caller = VoiceCaller(
+            script,
+            audio,
+            line,
+            session,
+            on_frame=meter,
+            speed=options.speed,
+            follow=follow,
+            synthesize=spoken,
+        )
         calling = asyncio.create_task(caller.run())
         try:
             result = await session.run()
@@ -588,7 +642,8 @@ async def voice_call(
         return None
     record = log.get(conversation.recorder.id)
     assert record is not None
-    said = {n: t.caller for n, t in enumerate(script.turns, start=1)}
+    caller_cost = 0.0 if caller_brain is None else caller_brain.cost - asked_before
+    added = {f"caller-added-{k}.wav": s.audio for k, s in enumerate(_added(report.lines), 1)}
     data: dict[str, Any] = {
         "id": script.id,
         "category": script.category,
@@ -601,9 +656,23 @@ async def voice_call(
         **call_numbers(record),
         "unmetered_model_calls": llm.unmetered,
         "lines": [
-            {"turn": s.turn, "said": said[s.turn], "wait_ms": s.wait_ms, "cut_in": s.cut_in}
+            {
+                "turn": s.turn,
+                "said": s.text,
+                "generated": s.generated,
+                "wait_ms": s.wait_ms,
+                "cut_in": s.cut_in,
+            }
             for s in report.lines
         ],
+        "caller_model": {
+            "asked": 0 if follow is None else follow.asked,
+            "lines_added": len(added),
+            "cost_usd": round(caller_cost, 6),
+            "speech_characters": spoken.characters,
+            "speech_cost_usd": round(spoken.cost, 6),
+        },
+        "caller_problems": report.problems,
         "caller_gave_up": report.gave_up,
         "turns": voice_turns(record),
         "barge_ins": record.barge_ins(),
@@ -629,7 +698,7 @@ async def voice_call(
                     # What speech-to-text was sent: the microphone may have sent a frame or two
                     # more after the call ended, which went nowhere.
                     "audio_bytes": getattr(listener, "audio_bytes", report.audio_bytes),
-                    "lines": [{"turn": s.turn, "at_bytes": s.at_bytes} for s in report.lines],
+                    "lines": _recorded_lines(report.lines),
                 },
                 "outcome": result.outcome,
                 "passed": not problems,
@@ -643,9 +712,28 @@ async def voice_call(
             listen=getattr(listener, "recording", []),
             claude=sink or [],
             speak=speak_log or [],
+            audio=added,
         )
-        data["recorded"] = str(folder)
+        data["recorded"] = folder.as_posix()
     return data
+
+
+def _added(lines: Sequence[SaidLine]) -> list[SaidLine]:
+    return [s for s in lines if s.generated]
+
+
+def _recorded_lines(lines: Sequence[SaidLine]) -> list[dict[str, Any]]:
+    """Where each line starts in the caller's audio, and which file holds it: eval/audio for a
+    fixed line, the recording's own folder for one the caller's model added."""
+    out: list[dict[str, Any]] = []
+    added = 0
+    for s in lines:
+        entry: dict[str, Any] = {"turn": s.turn, "at_bytes": s.at_bytes}
+        if s.generated:
+            added += 1
+            entry.update(generated=True, said=s.text, audio=f"caller-added-{added}.wav")
+        out.append(entry)
+    return out
 
 
 def heard_in(listener: Listener) -> list[str]:
@@ -718,6 +806,7 @@ def run_voice_eval(
     failure: str | None = None
 
     async def go() -> str | None:
+        caller = caller_model(live.caller_llm(), budget)
         for number, script in enumerate(scripts, start=1):
             out.write(f"      calling: {script.id} ({number} of {len(scripts)})\n")
             out.flush()
@@ -731,6 +820,7 @@ def run_voice_eval(
                     settings=settings,
                     options=options,
                     today=today,
+                    caller_brain=caller,
                 )
             except (ListenError, SpeakError) as exc:
                 return f"{script.id}: {exc}"
@@ -777,6 +867,8 @@ def _progress(out: TextIO, call: dict[str, Any]) -> None:
     out.write(f"{verdict}  {call['category']:<12} {call['id']:<36} {call['outcome']:<18} {money}\n")
     for problem in call["problems"]:
         out.write(f"      {problem}\n")
+    for problem in call.get("caller_problems", []):
+        out.write(f"      (the caller's side) {problem}\n")
     out.flush()
 
 

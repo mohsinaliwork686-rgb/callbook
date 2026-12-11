@@ -16,19 +16,28 @@ Three streams, each kept as the provider sent it:
 
 Everything is scrubbed (scrub.py) as it is written, so no request, project or message id from the
 account reaches the repository. A recorded call is a folder: call.json, listen.jsonl,
-claude.jsonl and speak.jsonl."""
+claude.jsonl and speak.jsonl, and a caller-added-N.wav for each line the caller's model added,
+which isn't in eval/audio."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx2
 
-from callbook.audio import AudioFormat, silence
+from callbook.audio import (
+    AudioChunk,
+    AudioFormat,
+    in_format,
+    read_wav,
+    silence,
+    write_ulaw_wav,
+    write_wav,
+)
 from callbook.listen import Recorded, read_recording
 from callbook.scrub import scrub, scrub_sse
 from callbook.sockets import Socket
@@ -152,9 +161,17 @@ def write_recorded_call(
     listen: Iterable[Recorded],
     claude: Iterable[dict[str, Any]],
     speak: Iterable[dict[str, Any]],
+    audio: Mapping[str, bytes] | None = None,
 ) -> int:
-    """Write one recorded call, scrubbed. Returns how many identifiers were removed."""
+    """Write one recorded call, scrubbed. Returns how many identifiers were removed. `audio`
+    is the lines the caller's model added, by file name, in the call's format."""
     folder.mkdir(parents=True, exist_ok=True)
+    audio_format = AudioFormat(str(call["format"]["encoding"]), int(call["format"]["sample_rate"]))
+    for name, data in (audio or {}).items():
+        if audio_format.encoding == "mulaw":
+            write_ulaw_wav(folder / name, data, audio_format.sample_rate)
+        else:
+            write_wav(folder / name, AudioChunk(data, audio_format.sample_rate))
     removed = 0
     data, n = scrub(call)
     removed += n
@@ -200,12 +217,17 @@ def recorded_calls(root: Path = RECORDED) -> list[Path]:
 
 def caller_audio(recorded: RecordedCall, audio_root: Path) -> bytes:
     """The caller's audio stream exactly as the live call sent it: each recorded line where it
-    started, silence everywhere else, as long as the call's audio was."""
+    started, silence everywhere else, as long as the call's audio was. A line the caller's model
+    added is in the recording's own folder; any other is in eval/audio."""
     audio_format = recorded.format
     total = int(recorded.call["caller"]["audio_bytes"])
     stream = bytearray(silence(audio_format, total))
     for line in recorded.call["caller"]["lines"]:
-        audio, _ = line_audio(audio_root, recorded.call["script"], int(line["turn"]), audio_format)
+        if line.get("audio"):
+            audio = in_format(read_wav(recorded.folder / str(line["audio"])), audio_format)
+        else:
+            script = recorded.call["script"]
+            audio, _ = line_audio(audio_root, script, int(line["turn"]), audio_format)
         start = int(line["at_bytes"])
         piece = audio[: max(0, min(len(audio), total - start))]
         stream[start : start + len(piece)] = piece

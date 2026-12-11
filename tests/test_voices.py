@@ -1,8 +1,10 @@
 """The callers' voices: lines read the way people say numbers, generated once in both formats,
-the estimate first, the cap, and nothing paid for twice."""
+the estimate first, the cap, and nothing paid for twice; and the lines the caller's model adds,
+spoken during the call in the same voice and on the same cap."""
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import urllib.error
@@ -18,10 +20,13 @@ from callbook.business import Business
 from callbook.scripts import CallScript, load_scripts
 from callbook.scrub import REMOVED
 from callbook.speak import SpeakError
+from callbook.spend import Budget, BudgetStop, speech_cost
 from callbook.voices import (
     CALLER_VOICES,
+    SpokenLines,
     aura_rest,
     caller_lines,
+    caller_voice,
     line_audio,
     pending,
     read_manifest,
@@ -217,3 +222,31 @@ def test_a_line_is_read_in_either_format(scripts: list[CallScript], tmp_path: Pa
     assert ends is not None and browser_ends is not None and abs(ends - browser_ends) < 0.03
     with pytest.raises(FileNotFoundError, match="callbook voices"):
         line_audio(root, "silence", 1, PHONE)
+
+
+def test_a_line_the_callers_model_adds_is_spoken_in_the_calls_voice_and_metered(
+    scripts: list[CallScript], tmp_path: Path
+) -> None:
+    root = tmp_path / "audio"
+    voices(scripts, root, only=["handover-asks-for-person"])
+    voice = caller_voice(root, "handover-asks-for-person")
+    assert voice in CALLER_VOICES
+    assert caller_voice(root, "not-made-yet") == CALLER_VOICES[0]
+    synthesize, asked = tone_voice()
+    budget = Budget({"deepgram": 1.0})
+    spoken = SpokenLines(synthesize, voice, BROWSER, budget)
+    audio, ends = asyncio.run(spoken("It's 01632 960210."))
+    words = "It's 0 1 6 3 2, 9 6 0, 2 1 0."
+    assert asked == [(words, voice)]  # read out as the fixed lines are
+    assert spoken.characters == len(words)
+    assert budget.spent["deepgram"] == pytest.approx(spoken.cost)
+    assert spoken.cost == pytest.approx(speech_cost(len(words), voice))
+    assert len(audio) % 2 == 0 and ends is not None and 0 < ends <= BROWSER.seconds(len(audio))
+
+
+def test_the_cap_stops_a_line_of_their_own_before_aura_is_asked() -> None:
+    synthesize, asked = tone_voice()
+    spoken = SpokenLines(synthesize, CALLER_VOICES[0], BROWSER, Budget({"deepgram": 0.0}))
+    with pytest.raises(BudgetStop):
+        asyncio.run(spoken("P-E-D-A-L."))
+    assert asked == [] and spoken.characters == 0
