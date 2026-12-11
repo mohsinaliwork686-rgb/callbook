@@ -255,6 +255,10 @@ def test_without_yes_only_the_estimate_is_printed(
     assert code == 0 and "nothing was sent" in text
     assert "Claude (claude-haiku-5-5)" in text and "Deepgram: about" in text
     assert "hard cap $2.00 (--max-deepgram)" in text
+    # Three of the four calls have caller facts: a line of the caller's own expected in each.
+    assert "about 3 lines of its own expected (at most 4 a call)" in text
+    assert "about 90 characters of lines the caller's model adds" in text
+    assert "records every call's provider streams in" in text
     assert not (tmp_path / "results").exists() and not (tmp_path / "log.db").exists()
 
 

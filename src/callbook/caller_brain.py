@@ -137,6 +137,15 @@ def caller_prompt(facts: CallerFacts, said: Said, next_line: str | None) -> str:
     )
 
 
+def caller_request(facts: CallerFacts, said: Said, next_line: str | None) -> ModelRequest:
+    """One question to the caller's model: a plain request, no tools, nothing cached."""
+    return ModelRequest(
+        system=[{"type": "text", "text": CALLER_INSTRUCTIONS}],
+        messages=[{"role": "user", "content": caller_prompt(facts, said, next_line)}],
+        tools=[],
+    )
+
+
 def read_answer(text: str) -> str | None:
     """The model's answer as the caller's words, or None for the next fixed line."""
     text = " ".join(text.split())
@@ -177,11 +186,7 @@ class ModelCaller:
 
     async def answer(self, facts: CallerFacts, said: Said, next_line: str | None) -> str | None:
         self.asked += 1
-        request = ModelRequest(
-            system=[{"type": "text", "text": CALLER_INSTRUCTIONS}],
-            messages=[{"role": "user", "content": caller_prompt(facts, said, next_line)}],
-            tools=[],
-        )
+        request = caller_request(facts, said, next_line)
         parts: list[str] = []
         try:
             async with aclosing(self.llm.stream(request)) as events:

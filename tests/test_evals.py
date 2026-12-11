@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import io
 import json
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
 import pytest
 
 from callbook.business import Business
+from callbook.caller_brain import needs_answer
 from callbook.config import Settings
 from callbook.evals import claude_estimate, run_text_eval, variant
 from callbook.llm import Usage
@@ -194,8 +196,27 @@ def test_the_estimate_follows_the_scripts_and_errs_high(
 ) -> None:
     est = claude_estimate(scripts, business)
     replies = sum(max(1, len(t.replies)) for s in scripts for t in s.turns if t.caller.strip())
-    assert est.model_calls == replies == 120
+    # A model call for each scripted reply, and one for each line the caller's model is expected
+    # to add: one a call that has caller facts.
+    with_facts = sum(1 for s in scripts if s.caller is not None)
+    assert replies == 120 and with_facts == est.added_lines == 28
+    assert est.model_calls == replies + with_facts
     # Every prompt is the system prompt and the tools at least: a few thousand tokens.
-    assert est.input_tokens > 120 * 3000
+    assert est.input_tokens > est.model_calls * 3000
     assert 0 < est.cost < est.uncached_cost < est.worst_cost
-    assert est.worst_cost < 2.0  # what the cap is set against
+    # The caller's model is asked after the replies that ask something, and costs little: its
+    # prompt is short and has no tools.
+    asking = sum(
+        1
+        for s in scripts
+        if s.caller is not None
+        for n, t in enumerate(s.turns)
+        if t.caller.strip()
+        and needs_answer(" ".join(r.text for r in t.replies))
+        and not (n + 1 < len(s.turns) and not s.turns[n + 1].caller.strip())
+    )
+    assert est.caller_calls == asking + with_facts
+    assert 0 < est.caller_cost < est.cost / 3
+    bare = claude_estimate([replace(s, caller=None) for s in scripts], business)
+    assert bare.model_calls == replies and bare.caller_calls == 0
+    assert bare.worst_cost < 2.0 < est.worst_cost  # the lines it may add make the worst case

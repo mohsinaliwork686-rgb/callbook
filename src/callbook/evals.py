@@ -41,10 +41,13 @@ from callbook.caller_brain import (
     CALLER_EFFORT,
     CALLER_MAX_TOKENS,
     CALLER_MODEL,
+    MAX_EXTRA_LINES,
     CallerBrain,
     FollowUps,
     ModelCaller,
     NextLine,
+    caller_request,
+    needs_answer,
 )
 from callbook.calls import CallLog, CallRecord
 from callbook.claude import DEFAULT_MODEL, MAX_TOKENS, ClaudeLLM, claude_client, has_credentials
@@ -90,6 +93,7 @@ from callbook.spend import (
 from callbook.tools import tool_schemas
 from callbook.voices import (
     AUDIO,
+    CALLER_VOICES,
     CHANNELS,
     CHARACTERS_PER_SECOND,
     SpokenLines,
@@ -122,6 +126,15 @@ TOOL_RESULT_TOKENS = 150
 REPLY_MARGIN = 1.5
 # Seconds a voice turn adds on top of the audio: the end-of-speech wait and the answer's delay.
 TURN_OVERHEAD_SECONDS = 2.0
+# The caller's model, also guesses: what one answer writes (low effort's thinking, then NEXT or a
+# short line), and how many lines it adds to a call that has caller facts. Thursday's run lost
+# five calls in thirty to a question the next line didn't answer, and the read-back now asks for
+# the surname's spelling, so one a call errs high; the cap allows MAX_EXTRA_LINES. Each added line
+# is a short answer ("Yes, it's P-E-D-A-L.") and gets a reply of about a sentence and a half.
+CALLER_OUTPUT_TOKENS = 150
+EXPECTED_ADDED_LINES = 1
+ADDED_LINE_CHARACTERS = 30
+ADDED_REPLY_CHARACTERS = 90
 
 
 # ---------------------------------------------------------------------------- estimates
@@ -129,36 +142,77 @@ TURN_OVERHEAD_SECONDS = 2.0
 
 @dataclass(frozen=True)
 class ClaudeEstimate:
-    model_calls: int
+    model_calls: int  # the receptionist's, the turns the caller's model adds included
     input_tokens: int
     output_tokens: int
-    cost: float  # with the cache working as planned
+    cost: float  # with the cache working as planned; everything below is part of it
     uncached_cost: float
     worst_cost: float
+    caller_calls: int = 0  # the caller's model, asked after each reply that asks something
+    added_lines: int = 0  # what it is expected to add
+    caller_cost: float = 0.0
+
+
+@dataclass(frozen=True)
+class _Turn:
+    caller: str
+    model_calls: int
+    reply: str  # what the receptionist says to it, as the script has it
+
+
+# A line the caller's model adds, and the receptionist's answer to it, which asks something.
+_ADDED = _Turn("x" * ADDED_LINE_CHARACTERS, 1, "Is that right? " + "y" * ADDED_REPLY_CHARACTERS)
+
+
+def _turns(script: CallScript) -> tuple[list[_Turn], int]:
+    """The turns that go to the receptionist's model, and how many of them are expected: the
+    script's own lines, then the lines the caller's model is expected to add, then those it may
+    add (last, where the prompts are longest, so the estimate errs high)."""
+    turns = [
+        _Turn(t.caller, max(1, len(t.replies)), " ".join(r.text for r in t.replies))
+        for t in script.turns
+        if t.caller.strip()  # a silence gets a fixed line, not a model call
+    ]
+    if script.caller is None:
+        return turns, len(turns)
+    return turns + [_ADDED] * MAX_EXTRA_LINES, len(turns) + EXPECTED_ADDED_LINES
 
 
 def claude_estimate(
     scripts: Sequence[CallScript], business: Business, model: str = DEFAULT_MODEL
 ) -> ClaudeEstimate:
-    """Model calls as each script's own replies have them. Priced two ways: with the cache as
-    planned (section 5f: each call's first request writes its prompt to the cache, and every later
-    one reads what came before and writes only what is new), and with no caching at all. And the
-    worst case, which the cap is there for: every turn using all its model calls and each call its
-    whole max_tokens, uncached."""
+    """Model calls as each script's own replies have them, and a turn more for each line the
+    caller's model is expected to add. Priced two ways: with the cache as planned (section 5f:
+    each call's first request writes its prompt to the cache, and every later one reads what came
+    before and writes only what is new), and with no caching at all. And the worst case, which the
+    cap is there for: every turn using all its model calls and each call its whole max_tokens,
+    uncached, with the caller's model adding all the lines it may."""
     tools = tool_schemas([s.id for s in business.services])
     calls = inputs = outputs = 0
     planned = uncached = worst = 0.0
+    caller_calls = added_lines = 0
+    caller_cost = 0.0
     for script in scripts:
         base = request_tokens(ModelRequest(system_prompt(business, script.now), [], tools))
         history = worst_history = 0
         previous = 0  # the last request's prompt, which the next one reads from the cache
-        for turn in script.turns:
-            if not turn.caller.strip():
-                continue  # a silence gets a fixed line, not a model call
+        turns, expected = _turns(script)
+        if script.caller is not None:
+            asked, cost, caller_worst = _caller_estimate(script, business, turns, expected)
+            caller_calls += asked
+            caller_cost += cost
+            worst += caller_worst
+            added_lines += EXPECTED_ADDED_LINES
+        for number, turn in enumerate(turns):
             said = round(len(turn.caller) / 3) + 10
-            history += said
             worst_history += said
-            n = max(1, len(turn.replies))
+            for _ in range(MAX_MODEL_CALLS):
+                worst += worst_model_cost(model, base + worst_history, MAX_TOKENS)
+                worst_history += MAX_TOKENS + TOOL_RESULT_TOKENS
+            if number >= expected:
+                continue  # a line the caller's model may add, but isn't expected to
+            history += said
+            n = turn.model_calls
             for i in range(n):
                 prompt = base + history
                 calls += 1
@@ -178,10 +232,48 @@ def claude_estimate(
                 )
                 previous = prompt
                 history += EXPECTED_OUTPUT_TOKENS + (TOOL_RESULT_TOKENS if i < n - 1 else 0)
-            for _ in range(MAX_MODEL_CALLS):
-                worst += worst_model_cost(model, base + worst_history, MAX_TOKENS)
-                worst_history += MAX_TOKENS + TOOL_RESULT_TOKENS
-    return ClaudeEstimate(calls, inputs, outputs, planned, uncached, worst)
+    return ClaudeEstimate(
+        calls,
+        inputs,
+        outputs,
+        planned + caller_cost,
+        uncached + caller_cost,
+        worst,
+        caller_calls,
+        added_lines,
+        caller_cost,
+    )
+
+
+def _caller_estimate(
+    script: CallScript, business: Business, turns: Sequence[_Turn], expected: int
+) -> tuple[int, float, float]:
+    """The caller's model on one call: how often it is asked (after each reply that asks
+    something, unless a silence comes next), what that costs, and the worst: asked after every
+    reply, the lines it may add included, each answer its whole max_tokens."""
+    facts = script.caller
+    assert facts is not None
+    # A scripted line followed by a silence: the caller's model isn't asked after its reply.
+    numbers = [n for n, t in enumerate(script.turns) if t.caller.strip()]
+    before_silence = {
+        index
+        for index, n in enumerate(numbers)
+        if n + 1 < len(script.turns) and not script.turns[n + 1].caller.strip()
+    }
+    said: list[tuple[str, str]] = [("receptionist", business.greeting)]
+    asked = 0
+    cost = worst = 0.0
+    for index, turn in enumerate(turns):
+        said += [("caller", turn.caller), ("receptionist", turn.reply)]
+        if index in before_silence:
+            continue
+        prompt = request_tokens(caller_request(facts, said, turn.caller))
+        worst += worst_model_cost(CALLER_MODEL, prompt, CALLER_MAX_TOKENS)
+        if index < expected and needs_answer(turn.reply):
+            asked += 1
+            usage = Usage(input_tokens=prompt, output_tokens=CALLER_OUTPUT_TOKENS)
+            cost += _priced(CALLER_MODEL, usage)
+    return asked, cost, worst
 
 
 def _priced(model: str, usage: Usage) -> float:
@@ -194,22 +286,33 @@ def _priced(model: str, usage: Usage) -> float:
 @dataclass(frozen=True)
 class SpeechEstimate:
     seconds: float
-    characters: int
-    cost: float
+    characters: int  # the receptionist's voice
+    cost: float  # everything below included
+    caller_characters: int = 0  # the lines the caller's model adds, spoken at run time
 
 
 def speech_estimate(
     scripts: Sequence[CallScript], business: Business, audio_root: Path, settings: Settings
 ) -> SpeechEstimate:
     """Speech-to-text hears the whole call, silence included, as a microphone sends it; the
-    voice speaks the greeting, every reply and any silence prompt."""
+    voice speaks the greeting, every reply and any silence prompt. A line the caller's model is
+    expected to add is a turn more, and Aura speaks it during the call."""
     lengths = {
         (e["call"], e["turn"]): max((f["seconds"] for f in e["files"].values()), default=0.0)
         for e in read_manifest(audio_root)["lines"]
     }
     seconds = 0.0
-    characters = 0
+    characters = caller_characters = 0
     for script in scripts:
+        if script.caller is not None:
+            reply = round(ADDED_REPLY_CHARACTERS * REPLY_MARGIN)
+            caller_characters += ADDED_LINE_CHARACTERS * EXPECTED_ADDED_LINES
+            characters += reply * EXPECTED_ADDED_LINES
+            seconds += EXPECTED_ADDED_LINES * (
+                ANSWER_PAUSE
+                + (ADDED_LINE_CHARACTERS + reply) / CHARACTERS_PER_SECOND
+                + TURN_OVERHEAD_SECONDS
+            )
         characters += len(business.greeting)
         seconds += len(business.greeting) / CHARACTERS_PER_SECOND
         for number, turn in enumerate(script.turns, start=1):
@@ -223,14 +326,24 @@ def speech_estimate(
             seconds += ANSWER_PAUSE + spoken + TURN_OVERHEAD_SECONDS
             seconds += reply / CHARACTERS_PER_SECOND
     cost = listening_cost(seconds, settings.stt_model) + speech_cost(characters, settings.tts_voice)
-    return SpeechEstimate(seconds, characters, cost)
+    cost += speech_cost(caller_characters, CALLER_VOICES[0])
+    return SpeechEstimate(seconds, characters, cost, caller_characters)
 
 
 def describe_claude(est: ClaudeEstimate, model: str, cap: float) -> list[str]:
-    return [
+    lines = [
         f"  Claude ({model}): about {est.model_calls} model calls, {est.input_tokens:,} tokens "
         f"in and {est.output_tokens:,} out",
-        f"    about ${est.cost:.3f} with the prompt cache working as planned, "
+    ]
+    if est.caller_calls:
+        lines.append(
+            f"    the caller's model ({CALLER_MODEL}, {CALLER_EFFORT} effort): asked about "
+            f"{est.caller_calls} times, after replies that ask something, about "
+            f"${est.caller_cost:.3f}; about {est.added_lines} lines of its own expected (at "
+            f"most {MAX_EXTRA_LINES} a call), each a model call more, counted above"
+        )
+    return lines + [
+        f"    about ${est.cost:.3f} in all with the prompt cache working as planned, "
         f"${est.uncached_cost:.3f} if nothing were cached; at most ${est.worst_cost:.2f} if "
         "every turn used all its model calls and tokens",
         f"    hard cap ${cap:.2f} (--max-claude): the run stops before any model call that "
@@ -241,10 +354,18 @@ def describe_claude(est: ClaudeEstimate, model: str, cap: float) -> list[str]:
 def describe_speech(est: SpeechEstimate, settings: Settings, cap: float) -> list[str]:
     stt = listening_cost(est.seconds, settings.stt_model)
     tts = speech_cost(est.characters, settings.tts_voice)
-    return [
+    lines = [
         f"  Deepgram: about {est.seconds / 60:.1f} minutes heard by {settings.stt_model} "
         f"(${stt:.3f}) and {est.characters:,} characters spoken by {settings.tts_voice} "
         f"(${tts:.3f}), about ${est.cost:.3f} of credit",
+    ]
+    if est.caller_characters:
+        caller = speech_cost(est.caller_characters, CALLER_VOICES[0])
+        lines.append(
+            f"    and about {est.caller_characters:,} characters of lines the caller's model "
+            f"adds, spoken by Aura's REST endpoint during the calls (${caller:.4f}, in the total)"
+        )
+    return lines + [
         f"    hard cap ${cap:.2f} (--max-deepgram): the run stops before any audio or "
         "sentence that would pass it",
     ]
