@@ -582,6 +582,63 @@ runs found:
   the silence prompt after a barge-in that leads nowhere; a time limit on each piece of speech, and
   every voice call recorded so a stall can be read; then endpointing and the model's first words.
 
+*Friday 11 December: voice round 2.* Thursday's voice score was 20 of 30, and reading the ten
+failures one by one showed that half of them measured the harness, not the receptionist. Today
+fixes that, built and tested with no keys and no network; the real runs come after, text first,
+then voice. What changed and why:
+
+- **A caller that answers follow-up questions** (caller_brain.py). Each script now says what its
+  caller knows, under `caller`: what they want, their name and its spelling, number, booking
+  reference, bike, and a message or a person if both are offered. After a reply that asks
+  something, a model playing the caller (Claude Haiku 5.5 at low effort, whatever the receptionist
+  runs on, so runs stay comparable) gets those facts, the call so far and the next fixed line, and
+  answers NEXT for the fixed line or the caller's own words, from the facts only. The fixed lines
+  stay the backbone: at most 4 lines are added to a call, and if the model fails the fixed line
+  goes. The text run and the voice run share the logic; by voice, an added line is spoken by
+  Aura's REST endpoint during the call in that call's caller voice, priced against
+  `--max-deepgram` before it is asked for. The caller's model has its own HTTP client, so it never
+  appears in the receptionist's recorded streams, and its cost is reported apart from the call's.
+  Results mark every line `generated` or not. `--fake` keeps to the fixed lines. The silent call
+  and the robocall have no facts, so nothing is ever added to them. Why: five of Thursday's ten
+  failures were a reasonable question with no line to answer it.
+- **Surnames are spelled before booking.** The read-back now spells the surname ("for Jo Smith,
+  S-M-I-T-H, on ..."), and `book_appointment` takes `surname_spelled`. It refuses unless the letters
+  match the surname and were said on this call, by the caller, or by the receptionist with a caller
+  line after it. The check runs once the slot is known to be free, so a taken slot is still refused
+  first, with its alternatives. The scripted check now fails a booking under a misspelled name and
+  says so. Calls recorded before the check replay without it. Why: two calls were booked under a
+  misheard surname, and reading a name back doesn't help when "Padal" and "Pedal" sound alike.
+- **After a barge-in that leads nowhere** (2.5 s with no turn), the session carries on. A fixed line
+  is said again. A reply that hadn't started is asked for again. A reply cut off midway goes back to
+  the model with a note of what the caller heard. A reply that had finished streaming has its
+  unsaid sentences played, with no model call. An interim result of one word with confidence below
+  0.6 no longer stops a reply at all. Why: "Zero", a second after the caller finished, stopped a
+  reply before it made a sound, and nothing was said again until the caller gave up.
+- **A time limit on each piece of speech:** 5 s to its first audio, then from there 5 s plus
+  twice the piece's length at 14 characters a second for the rest. On a timeout or a voice error, the voice is
+  reset and the piece tried once more. After a second failure, a short line ("Sorry, the line broke
+  up for a moment. Could you say that again?") and a logged error, and if that fails too, the call
+  ends as "speech failed" rather than staying silent. A `Clear` waits at most 1 s. Why: two calls
+  played a reply's first piece and then nothing, with no error.
+- **Every voice call is recorded**, into eval/recordings/ in a folder named after the results file,
+  which git ignores. The replay fixtures in tests/fixtures/recorded change only for calls named with
+  `--record`. A recording keeps each added line's audio, so the caller's stream still rebuilds byte
+  for byte and the call still replays whole. Results and recordings count resumed replies, ignored
+  words, speech retries and fallback lines. Why: the two stalls weren't among the recorded calls,
+  so their cause couldn't be read.
+- **Estimates** count the caller's model (asked after each reply that asks something) and one
+  added line per call that has facts, each a receptionist turn more and about 30 characters for
+  Aura. For the 30 calls: about 148 model calls for the receptionist and 64 for the caller's model,
+  about $0.05 of Claude with the cache as planned, and about $0.64 of Deepgram and 30 minutes for
+  the voice run. The worst case, with every possible line added and every model call at its
+  `max_tokens`, is now $7.19, far past the caps, which are what stop a run.
+- **Tests can't reach the network:** a fixture refuses any connection that isn't to this machine.
+
+*Friday 11 December, results:* to be filled in after the runs. Text: the score, and which lines
+the caller's model added. Voice: the score against Thursday's 20 of 30, which of Thursday's ten
+failures are gone, what the caller's model added, spelling refusals, resumed replies, speech
+retries and fallbacks, any stall (read from its recording), time to first sound and the cost.
+
 ## 10. Risks
 
 | Risk | What I'll do |
@@ -589,7 +646,7 @@ runs found:
 | Latency over a second | Stream every step; fixed greeting; sentence-level TTS; effort `low`; measure each stage separately so the slow one is known; compare thinking off and adaptive |
 | The model invents a time or an answer | Times only from `find_slots`; the prompt says to answer only from the notes; the scripted calls include questions the notes don't cover, and they count as failures if answered |
 | Dates like "next Thursday" | The next 14 dates written out in the prompt; tools refuse past, closed and far dates with a reason |
-| Fixed caller lines don't fit the model's questions | Caller lines give information up front and are written to work in any order; failures are read and labelled, script or model |
+| Fixed caller lines don't fit the model's questions | Caller lines give information up front and are written to work in any order; failures are read and labelled, script or model. Since Friday, a model playing the caller answers from the script's facts |
 | Deepgram's μ-law 8 kHz path behaves differently from the docs | The first real call on Thursday checks it; audio.py can decode to PCM and send `linear16` instead |
 | The browser demo spends credit if left open | A demo token, a 5-minute limit per call, and a cap on calls per hour |
 | Twilio trial can't stream | Built and tested offline; documented; the browser path is the demo |

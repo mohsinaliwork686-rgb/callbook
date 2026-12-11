@@ -238,12 +238,15 @@ What that means:
     also taken 18 to 24 s longer than usual to finish. Those calls weren't among the recorded ones,
     so Aura's messages weren't kept, and the cause isn't found yet.
 
-Next: a caller that can answer follow-up questions (a model playing the caller from the script's
-facts, scored the same way), so the voice score measures the receptionist; asking the caller to
-spell a surname, or spelling it back, before booking; starting the silence prompt after a barge-in
-that leads nowhere; a time limit on each piece of speech that ends or retries it, and the voice
-streams recorded on every call so the next stall can be read; then endpointing and the model's
-first words, which are most of the 2.73 s.
+Built since, on 11 December, and not yet measured by a live run (the plan's
+[Friday section](docs/IMPLEMENTATION_PLAN.md#9-build-order)): a caller that can answer follow-up
+questions (a model playing the caller from the script's facts, scored the same way), so the voice
+score measures the receptionist; the surname spelled out in the read-back, with the booking tool
+refusing until that spelling has been said on the call; carrying on after a barge-in that leads
+nowhere, and ignoring a single unsure interim word; a time limit and one retry on each piece of
+speech, then a short spoken line instead of silence; and every voice call recorded, outside git, so
+the next stall can be read. Still next: endpointing and the model's first words, which are most of
+the 2.73 s.
 
 ### What a call costs
 
@@ -336,7 +339,7 @@ needs an upgraded Twilio account and a public https address (`CALLBOOK_PUBLIC_UR
   should. Five of the ten voice failures are that. The plan's risk table predicted it; the scripts
   give information up front, which wasn't enough.
 - **Calls went silent** in three voice runs, from a stray word counted as a barge-in and from speech
-  that stalled with no error ([above](#by-voice)). Neither is fixed yet.
+  that stalled with no error ([above](#by-voice)). Both have a fix since, not yet measured live.
 - **Speech-to-text splits lines at pauses**, between two sentences or inside a number read a
   digit at a time: 69 lines became 75 turns. The session copes (the reply that had started is
   dropped and the words carry over), but each split starts a model call that is thrown away.
@@ -351,7 +354,8 @@ needs an upgraded Twilio account and a public https address (`CALLBOOK_PUBLIC_UR
   not the audio.
 - **Not fast enough yet** for a phone line: a median of 2.73 s to the first sound.
 - **Names can be wrong** by voice ([above](#by-voice)). The phone number and the reference are read
-  back digit by digit; the spelling of a name isn't checked.
+  back digit by digit, and the surname letter by letter; the booking tool refuses a booking until
+  that spelling has been said on the call. A caller who agrees to a wrong spelling still gets it.
 - **No real text messages.** Confirmations go into an `outbox` table with the exact text that
   would be sent.
 - **Thirty scripted calls are a small, friendly test.** The callers say what they want clearly and
@@ -367,7 +371,7 @@ needs an upgraded Twilio account and a public https address (`CALLBOOK_PUBLIC_UR
 ```sh
 pip install -e ".[dev]"
 ruff check . && ruff format --check . && mypy && mypy --strict tests
-pytest                   # 407 tests, no network, no keys
+pytest                   # 452 tests, no network, no keys
 callbook eval --fake     # the 30 scripted calls with their own model replies
 ```
 
@@ -388,10 +392,11 @@ CI runs lint and types, then the tests, `callbook chat --fake` and `callbook eva
 | `eval/calls` | the 30 scripted calls and their expected end states |
 | `eval/audio` | the callers' lines spoken by Aura, in both formats, and their manifest |
 | `eval/results` | the measured runs, with every call's transcript |
+| `eval/recordings` | every voice call of a run, recorded the same way; kept locally, not committed |
 | `tests/fixtures/recorded` | four voice calls recorded from the live services, for the replay tests |
 | `docs/IMPLEMENTATION_PLAN.md` | the plan, written before the code, with primers on time to first sound, turn-taking, phone audio and never double-booking |
 
-Built on 8 to 10 December 2026.
+Built on 8 to 11 December 2026.
 
 ## Licence
 
