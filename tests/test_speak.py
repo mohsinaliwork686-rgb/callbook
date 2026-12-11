@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from callbook import speak
 from callbook.audio import PHONE
 from callbook.sockets import SocketError
 from callbook.speak import (
@@ -326,6 +327,46 @@ def test_silence_from_aura_times_out() -> None:
 
     with pytest.raises(SpeakError, match="no audio from Aura"):
         asyncio.run(run())
+
+
+def test_reset_drops_the_connection_and_the_next_sentence_starts_afresh() -> None:
+    aura = Aura()
+
+    async def run() -> tuple[DeepgramSpeaker, float]:
+        speaker = DeepgramSpeaker(aura.open, flush_limit=1, flush_window=60)
+        await collect(speaker, "One.")
+        await speaker.reset()
+        started = time.monotonic()
+        await collect(speaker, "Two.")  # a new connection has a flush count of its own
+        return speaker, time.monotonic() - started
+
+    speaker, took = asyncio.run(run())
+    assert len(aura.sockets) == 2 and aura.sockets[0].closed
+    assert speaker.flush_waits == 0 and took < 1
+
+
+def test_a_connection_that_wont_take_the_clear_is_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(speak, "CLEAR_SECONDS", 0.05)
+    aura = Aura()
+
+    class Stuck(ScriptedSocket):
+        async def send(self, message: str | bytes) -> None:
+            if json.loads(message)["type"] == "Clear":
+                await asyncio.sleep(3600)
+            await super().send(message)
+
+    async def open_stuck() -> ScriptedSocket:
+        socket = Stuck(answer=aura.answer)
+        aura.sockets.append(socket)
+        return socket
+
+    async def run() -> bytes:
+        speaker = DeepgramSpeaker(open_stuck)
+        await collect(speaker, "A long sentence about opening hours on Sunday.", stop_after=1)
+        return await collect(speaker, "Yes, Friday works.")
+
+    assert asyncio.run(run()) == b"Y" * 160
+    assert len(aura.sockets) == 2  # the next sentence went on a new connection
 
 
 def test_an_unreachable_voice_is_an_error() -> None:

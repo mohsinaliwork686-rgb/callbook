@@ -314,6 +314,23 @@ class Conversation:
                 else "The caller interrupted your last reply before hearing any of it."
             )
 
+    def line_broke(self, heard: str, said: str) -> None:
+        """The voice failed partway through the reply, so the caller heard `heard` and then
+        `said`, a line saying so, instead of the rest. Call after closing the turn's generator,
+        like `interrupted`."""
+        heard = heard.strip()
+        if heard:
+            self.recorder.agent_said(heard, interrupted=True)
+        self.recorder.agent_said(said)
+        last = self.messages[-1] if self.messages else None
+        if last is not None and last["role"] in ("user", "system"):
+            self.messages.append({"role": "assistant", "content": f"{heard} {said}".strip()})
+        else:
+            self._notes.append(
+                f'The line broke up during your last reply. The caller heard only: "{heard}", '
+                f'and then you said: "{said}"'
+            )
+
     def caller_silent(self) -> str:
         """The caller said nothing for a while. The first time, ask if they're still there; the
         second time in a row, say goodbye and end the call. Fixed lines, not a model call: there

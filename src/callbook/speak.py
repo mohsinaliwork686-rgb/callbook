@@ -16,7 +16,8 @@ WAV header, which the docs recommend for phone lines (a header is an audible cli
 audio leaks into it. Deepgram allows 20 flushes in 60 seconds (docs, "Flush", checked
 9 December 2026) and ignores the rest until the window passes, so the speaker keeps count and waits
 for a free one rather than losing a sentence; the session joins sentences that are already
-waiting into one, which keeps a normal call well under the limit."""
+waiting into one, which keeps a normal call well under the limit. After a sentence that stalled,
+`reset` drops the connection, so the session's retry starts on a fresh one."""
 
 from __future__ import annotations
 
@@ -38,6 +39,7 @@ DEEPGRAM_SPEAK_REST = "https://api.deepgram.com/v1/speak"
 FLUSH = {"type": "Flush"}
 CLEAR = {"type": "Clear"}
 CLOSE = {"type": "Close"}
+CLEAR_SECONDS = 1.0  # the most to wait on a connection being given up on
 
 # Words that end with a full stop without ending the sentence.
 _ABBREVIATIONS = {"e.g.", "i.e.", "mr.", "mrs.", "ms.", "dr.", "st.", "approx.", "no."}
@@ -238,10 +240,11 @@ class DeepgramSpeaker:
         finally:
             if not finished and self._socket is socket:
                 # Stopped early (barge-in): stop Aura generating, and drop the rest next time.
+                # A connection that won't take even that is no use for the next sentence.
                 self._needs_clear = True
                 try:
-                    await socket.send(json.dumps(CLEAR))
-                except SocketClosed:
+                    await asyncio.wait_for(socket.send(json.dumps(CLEAR)), CLEAR_SECONDS)
+                except (SocketClosed, TimeoutError):
                     self._socket = None
 
     async def close(self) -> None:
@@ -252,6 +255,16 @@ class DeepgramSpeaker:
             await socket.send(json.dumps(CLOSE))
         with contextlib.suppress(SocketClosed, OSError):
             await socket.close()
+
+    async def reset(self) -> None:
+        """Drop the connection without waiting on it: the next sentence opens a new one, with
+        nothing left to clear and the flush count of its own."""
+        socket, self._socket = self._socket, None
+        self._needs_clear = False
+        self._flushes.clear()
+        if socket is not None:
+            with contextlib.suppress(SocketClosed, OSError, TimeoutError):
+                await asyncio.wait_for(socket.close(), CLEAR_SECONDS)
 
     # ------------------------------------------------------------------ internals
 

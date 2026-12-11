@@ -135,6 +135,18 @@ def test_speech_is_charged_by_the_character_before_it_is_sent() -> None:
     assert fake.spoken == ["  We close at six.  "]  # the second sentence never reached the voice
 
 
+def test_a_reset_reaches_the_voice_inside() -> None:
+    class Voice(FakeSpeaker):
+        resets = 0
+
+        async def reset(self) -> None:
+            self.resets += 1
+
+    voice = Voice()
+    asyncio.run(MeteredSpeaker(voice, Budget({"deepgram": 1.0}), voice="aura-2-thalia-en").reset())
+    assert voice.resets == 1
+
+
 def test_a_model_with_no_price_cant_be_capped() -> None:
     with pytest.raises(NoPrice, match="no price for some-model"):
         worst_model_cost("some-model", 100, 100)

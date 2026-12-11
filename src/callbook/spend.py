@@ -153,6 +153,11 @@ class MeteredSpeaker:
         if close is not None:
             await close()
 
+    async def reset(self) -> None:
+        reset = getattr(self.inner, "reset", None)
+        if reset is not None:
+            await reset()
+
 
 def _block_json(value: object) -> object:
     dump = getattr(value, "model_dump", None)

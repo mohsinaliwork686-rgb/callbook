@@ -490,6 +490,24 @@ def test_a_reply_in_the_history_in_full_cant_be_resumed(setup: Setup) -> None:
         resume(conversation, "Yes.")
 
 
+def test_when_the_voice_breaks_up_the_model_hears_what_was_said_instead(setup: Setup) -> None:
+    llm = ClosingLLM([ScriptedReply("We have nine, half past nine or ten."), ScriptedReply("Ten.")])
+    conversation = setup.conversation(llm)
+    heard = cut_after(conversation, "Basic service Thursday?", 3)
+    conversation.line_broke(heard, "Sorry, the line broke up. Could you say that again?")
+    assert conversation.messages[-1] == {
+        "role": "assistant",
+        "content": "We have nine, Sorry, the line broke up. Could you say that again?",
+    }
+    turn(conversation, "Ten?")
+    assert llm.requests[1].messages[-1] == {"role": "user", "content": "Ten?"}
+    agent = [e.data for e in setup.record(conversation).events if e.kind == "agent"]
+    assert agent[-3:-1] == [
+        {"text": "We have nine,", "interrupted": True},
+        {"text": "Sorry, the line broke up. Could you say that again?"},
+    ]
+
+
 # ---------------------------------------------------------------------------- a silent caller
 
 

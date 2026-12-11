@@ -535,20 +535,141 @@ def test_a_speech_to_text_failure_ends_the_call_and_says_why(
     assert errors == ["speech-to-text: Deepgram closed the stream: 1011 NET-0001"]
 
 
-def test_a_voice_failure_ends_the_call_and_says_why(
+def test_a_voice_that_wont_speak_at_all_ends_the_call_and_says_why(
     parts: tuple[Path, Business, FixedClock],
 ) -> None:
     class BrokenVoice:
+        tries = 0
+
         async def speak(self, text: str) -> AsyncGenerator[bytes, None]:
+            self.tries += 1
             raise SpeakError("couldn't reach Aura: HTTP 401")
             yield b""  # pragma: no cover
 
-    call = Call(*parts, ScriptedLLM.of([]), speaker=BrokenVoice())
+    voice = BrokenVoice()
+    call = Call(*parts, ScriptedLLM.of([]), speaker=voice)
     result = asyncio.run(call.session.run())
-    assert result.ended_by == "error"
+    assert result.ended_by == "speech failed"
+    assert voice.tries == 3  # the greeting twice, then the line saying it broke up
+    errors = [e.data["message"] for e in call.record().events if e.kind == "error"]
+    assert errors == [
+        "text-to-speech, tried twice: couldn't reach Aura: HTTP 401",
+        "text-to-speech, saying the line broke up: couldn't reach Aura: HTTP 401",
+    ]
     assert call.playback.events("error") == [
         {"type": "error", "message": "couldn't reach Aura: HTTP 401"}
     ]
+
+
+class StallingVoice:
+    """The fake voice, except that on the tries listed it goes quiet for good after
+    `after_frames` frames, as a stalled connection does. It counts resets."""
+
+    def __init__(self, stall: set[int], *, after_frames: int = 0) -> None:
+        self.inner = FakeSpeaker()
+        self.stall = stall
+        self.after_frames = after_frames
+        self.tries = 0
+        self.resets = 0
+
+    async def speak(self, text: str) -> AsyncGenerator[bytes, None]:
+        self.tries += 1
+        stalls = self.tries in self.stall
+        frames = 0
+        async for chunk in self.inner.speak(text):
+            if stalls and frames == self.after_frames:
+                await asyncio.sleep(3600)
+            frames += 1
+            yield chunk
+
+    async def reset(self) -> None:
+        self.resets += 1
+
+
+def test_a_piece_with_no_audio_in_time_is_tried_again_on_a_new_connection(
+    parts: tuple[Path, Business, FixedClock],
+) -> None:
+    voice = StallingVoice({1})
+    call = Call(*parts, ScriptedLLM.of([]), speaker=voice, speech_seconds=0.05)
+
+    async def run() -> None:
+        task = call.start()
+        await until(lambda: call.played("1.end"))
+        call.session.hang_up()
+        await task
+
+    asyncio.run(run())
+    assert voice.tries == 2 and voice.resets == 1
+    retry = [e.data for e in call.record().events if e.data.get("name") == "speech_retry"]
+    assert retry == [
+        {"name": "speech_retry", "reply": 1, "piece": 0, "why": "no audio for 0.05 seconds"}
+    ]
+    assert not [e for e in call.record().events if e.kind == "error"]
+
+
+def test_a_piece_that_starts_then_stalls_is_tried_again(
+    parts: tuple[Path, Business, FixedClock],
+) -> None:
+    voice = StallingVoice({2}, after_frames=1)
+    llm = ScriptedLLM.of([ScriptedReply("Yes.")])
+    call = Call(*parts, llm, speaker=voice, speech_seconds=0.05)
+
+    async def run() -> None:
+        task = call.start()
+        await until(lambda: call.played("1.end"))
+        call.listener.say(*turn("Are you open?"))
+        await until(lambda: call.played("2.end"))
+        call.listener.finish()
+        await task
+
+    asyncio.run(run())
+    assert voice.tries == 3  # the greeting, then "Yes." twice
+    [retry] = [e.data for e in call.record().events if e.data.get("name") == "speech_retry"]
+    assert retry["why"] == "the audio took longer than 0.6 seconds"
+
+
+def test_a_piece_that_fails_twice_says_the_line_broke_up_and_the_call_goes_on(
+    parts: tuple[Path, Business, FixedClock],
+) -> None:
+    class FailsOnNine:
+        def __init__(self) -> None:
+            self.inner = FakeSpeaker()
+
+        async def speak(self, text: str) -> AsyncGenerator[bytes, None]:
+            if "nine" in text:
+                raise SpeakError("Aura closed the connection: 1011")
+            async for chunk in self.inner.speak(text):
+                yield chunk
+
+    llm = ScriptedLLM.of(
+        [ScriptedReply("Sure. We have nine or ten on Thursday."), ScriptedReply("Ten it is.")]
+    )
+    call = Call(*parts, llm, speaker=FailsOnNine())
+
+    async def run() -> CallResult:
+        task = call.start()
+        await until(lambda: call.played("1.end"))
+        call.listener.say(*turn("Basic service Thursday?"))
+        await until(lambda: call.played("2.end"))
+        call.listener.say(*turn("Ten, please."))
+        await until(lambda: call.played("3.end"))
+        call.listener.finish()
+        return await task
+
+    result = asyncio.run(run())
+    assert result.ended_by == "caller finished"
+    # What the model hears: the piece that was spoken, then the line saying it broke up.
+    assert llm.requests[1].messages[-2] == {"role": "user", "content": "Ten, please."}
+    assert llm.requests[1].messages[-1] == {
+        "role": "system",
+        "content": 'The line broke up during your last reply. The caller heard only: "Sure.", '
+        'and then you said: "Sorry, the line broke up for a moment. Could you say that again?"',
+    }
+    errors = [e.data["message"] for e in call.record().events if e.kind == "error"]
+    assert errors == ["text-to-speech, tried twice: Aura closed the connection: 1011"]
+    assert "speech_fallback" in call.stages()
+    texts = [e["text"] for e in call.playback.events("agent") if e["reply"] == 2]
+    assert texts[-1] == "Sorry, the line broke up for a moment. Could you say that again?"
 
 
 def test_billed_speech_is_logged_with_the_call(parts: tuple[Path, Business, FixedClock]) -> None:
