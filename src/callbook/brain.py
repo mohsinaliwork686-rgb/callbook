@@ -169,8 +169,39 @@ class Conversation:
         self.recorder.stage("turn_start")
         self.recorder.caller_said(caller_text)
         self._add_caller_text(caller_text)
+        # aclosing, here and in resume: closing this generator closes the reply's, at once.
+        async with aclosing(self._answer(turn_started, log_first_text=True)) as events:
+            async for event in events:
+                yield event
+
+    async def resume(self, heard: str) -> AsyncGenerator[Event, None]:
+        """Noise on the line stopped the reply before it was written in full, and the caller
+        said nothing after all: the model is told how much was heard, and answers again. Only
+        while the reply is unfinished (the history ends with the caller's side)."""
+        if self.ended:
+            raise RuntimeError("the call has ended")
+        if not self.messages or self.messages[-1]["role"] == "assistant":
+            raise RuntimeError("nothing to resume: the last reply is in the history in full")
+        heard = heard.strip()
+        if heard:
+            self.recorder.agent_said(heard, interrupted=True)
+        self.recorder.stage("resume", heard_words=len(heard.split()))
+        self._add_note(
+            f'Noise on the line cut your reply off after the caller had heard: "{heard}". They '
+            "said nothing. Carry on from there."
+            if heard
+            else "Noise on the line cut your reply off before the caller heard any of it. They "
+            "said nothing. Answer them again."
+        )
+        async with aclosing(self._answer(self.monotonic(), log_first_text=False)) as events:
+            async for event in events:
+                yield event
+
+    async def _answer(
+        self, turn_started: float, *, log_first_text: bool
+    ) -> AsyncGenerator[Event, None]:
         said: list[str] = []
-        first_text_logged = False
+        first_text_logged = not log_first_text
 
         for _ in range(self.max_model_calls):
             request = ModelRequest(self.system, self.messages, self.tool_schemas)
@@ -343,6 +374,15 @@ class Conversation:
         self._notes = []
         if notes:
             self.messages.append({"role": "system", "content": " ".join(notes)})
+
+    def _add_note(self, note: str) -> None:
+        """A note after the caller's side of the history, which is where a system message may
+        go: joined to one there already that the model never answered."""
+        notes = [*self._notes, note]
+        self._notes = []
+        if self.messages and self.messages[-1]["role"] == "system":
+            notes.insert(0, str(self.messages.pop()["content"]))
+        self.messages.append({"role": "system", "content": " ".join(notes)})
 
     async def _fail(self, reason: str, said: list[str]) -> AsyncGenerator[Event, None]:
         self.failed = True

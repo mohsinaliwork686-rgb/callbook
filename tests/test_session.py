@@ -337,6 +337,103 @@ def test_words_said_before_the_reply_even_started_are_kept(
     }
 
 
+# -------------------------------------------------------------- a barge-in that leads nowhere
+
+
+def test_a_reply_stopped_while_being_written_is_asked_for_again_if_no_turn_follows(
+    parts: tuple[Path, Business, FixedClock],
+) -> None:
+    long = "We have nine. Then half past nine, ten, half past ten, eleven and half past eleven."
+    llm = SlowLLM([ScriptedReply(long), ScriptedReply("Nine, or half past nine.")], delay=0.03)
+    call = Call(*parts, llm, quiet_seconds=0.1, silence_seconds=60)
+
+    async def run() -> None:
+        task = call.start()
+        await until(lambda: call.played("1.end"))
+        call.listener.say(*turn("Basic service Thursday?"))
+        await until(lambda: len(llm.requests) == 1 and len(call.playback.events("agent")) > 1)
+        call.listener.say(Words("Hmm", final=False))  # then nothing: the speech-to-text drops it
+        await until(lambda: call.played("3.end"))
+        call.listener.finish()
+        await task
+
+    asyncio.run(run())
+    assert llm.stopped_early == 1 and len(llm.requests) == 2
+    resumed = llm.requests[1].messages
+    assert resumed[-2] == {"role": "user", "content": "Basic service Thursday?"}
+    assert resumed[-1]["role"] == "system" and "Noise on the line" in str(resumed[-1]["content"])
+    assert call.conversation.messages[-1]["role"] == "assistant"
+    stages = call.stages()
+    assert stages.count("barge_in") == 1 and "carry_on" in stages and "resume" in stages
+    assert {"type": "resumed", "reply": 3} in call.playback.events("resumed")
+
+
+def test_a_reply_written_in_full_is_said_again_from_the_piece_that_was_playing(
+    parts: tuple[Path, Business, FixedClock],
+) -> None:
+    llm = ScriptedLLM.of(
+        [ScriptedReply("We have nine. Or half past nine, ten, or eleven on Thursday.")]
+    )
+    speaker = FakeSpeaker(realtime=0.2)  # five times real time
+    call = Call(*parts, llm, speaker=speaker, quiet_seconds=0.1, silence_seconds=60)
+
+    async def run() -> None:
+        task = call.start()
+        await until(lambda: call.played("1.end"))
+        call.listener.say(*turn("Basic service Thursday?"))
+        await until(lambda: call.played("2.0"))  # "We have nine." was heard
+        call.listener.say(SpeechStarted(4.0), Words("Uh", final=False))
+        await until(lambda: call.played("3.end"))
+        call.listener.finish()
+        await task
+
+    asyncio.run(run())
+    assert len(llm.requests) == 1  # said again with no new model call
+    assert speaker.spoken[-1] == "Or half past nine, ten, or eleven on Thursday."
+    again = [e for e in call.playback.events("agent") if e["reply"] == 3]
+    assert again == [
+        {"type": "agent", "reply": 3, "text": "Or half past nine, ten, or eleven on Thursday."}
+    ]
+    assert call.stages().count("reply_played") == 1  # reply 3's: reply 2 never finished
+
+
+def test_a_fixed_line_stopped_by_a_sound_is_said_again(
+    parts: tuple[Path, Business, FixedClock],
+) -> None:
+    speaker = FakeSpeaker(realtime=0.2)
+    call = Call(*parts, ScriptedLLM.of([]), speaker=speaker, quiet_seconds=0.1)
+
+    async def run() -> None:
+        task = call.start()
+        await until(lambda: speaker.spoken != [])  # the greeting is being spoken
+        call.listener.say(Words("Oh", final=False))
+        await until(lambda: call.played("2.end"))
+        call.session.hang_up()
+        await task
+
+    asyncio.run(run())
+    greeting = call.conversation.business.greeting
+    assert [e["text"] for e in call.playback.events("agent")] == [greeting, greeting]
+    agent = [e.data for e in call.record().events if e.kind == "agent"]
+    assert agent[1].get("interrupted") is True and agent[2] == {"text": greeting}
+
+
+def test_a_sound_with_no_turn_after_it_starts_the_silence_timer_again(
+    parts: tuple[Path, Business, FixedClock],
+) -> None:
+    call = Call(*parts, ScriptedLLM.of([]), silence_seconds=0.3, quiet_seconds=0.05)
+
+    async def run() -> CallResult:
+        task = call.start()
+        await until(lambda: call.played("1.end"))
+        call.listener.say(SpeechStarted(1.0))  # a breath, or the line; it stops the timer
+        return await task
+
+    result = asyncio.run(run())
+    assert result.ended_by == "silence"
+    assert [e["text"] for e in call.playback.events("agent")][1:] == [STILL_THERE, SILENT_GOODBYE]
+
+
 def test_interrupting_the_greeting_is_logged_and_the_call_goes_on(
     parts: tuple[Path, Business, FixedClock],
 ) -> None:

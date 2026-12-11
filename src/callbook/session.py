@@ -16,6 +16,13 @@ sure of doesn't: on Thursday's voice run a stray "Zero", a second after the call
 stopped a reply before it said anything. Real speech brings more words within a moment, and those
 stop the reply.
 
+A barge-in that leads nowhere: if no turn follows the caller's words within a few seconds (a
+cough, a word the speech-to-text drops again, the line), the stopped reply carries on. A fixed
+line is said again; a reply the model was still writing is asked for again, with a note of what
+the caller heard; a reply already written in full is said again from the piece that was playing.
+Any sound from the caller with no turn after it starts the silence timer again, which the sound
+had stopped.
+
 Times go into the call log as stages, in milliseconds from the moment the caller finished
 speaking: `caller_finished` (with where in the audio their last word ended, and when the audio
 started, for the caller's view of the wait), `first_text` (from the conversation), `first_sentence`,
@@ -32,7 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from callbook.audio import AudioFormat, Framer
-from callbook.brain import Conversation, Say, ToolRan, TurnEnded
+from callbook.brain import Conversation, Event, Say, ToolRan, TurnEnded
 from callbook.listen import CallerFinished, Listener, ListenError, ListenEvent, SpeechStarted, Words
 from callbook.speak import SentenceSplitter, Speaker, clean_for_speech
 from callbook.tools import HandOver
@@ -40,6 +47,7 @@ from callbook.tools import HandOver
 SILENCE_SECONDS = 8.0
 MAX_CALL_SECONDS = 300.0  # five minutes: the demo's limit (plan, section 10)
 STRAY_CONFIDENCE = 0.6  # one interim word guessed below this doesn't stop a reply
+QUIET_SECONDS = 2.5  # after the caller's last sound with no turn, the line counts as quiet again
 
 
 class Transport(Protocol):
@@ -78,6 +86,7 @@ class Piece:
 
     text: str
     seconds: float = 0.0
+    sentences: int = 1  # how many of the reply's sentences it holds
 
 
 @dataclass
@@ -91,10 +100,14 @@ class Reply:
     finished: bool = False  # the end mark is back: all of it was played
     handover: HandOver | None = None
     task: asyncio.Task[None] | None = None
+    fixed: str | None = None  # a fixed line's words
+    sentences: list[str] = field(default_factory=list)  # all it has to say, as written
+    complete: bool = False  # the model's reply is written in full, and in the history
+    heard_before: str = ""  # said again: what the caller had heard of it already
 
     def heard(self, now: float) -> str:
         """The pieces played to the end, and the share of the current one that time allows."""
-        words = [piece.text for piece in self.pieces[: self.played]]
+        words = [self.heard_before, *(piece.text for piece in self.pieces[: self.played])]
         if self.played < len(self.pieces) and self.playing_since is not None:
             piece = self.pieces[self.played]
             if piece.seconds > 0:
@@ -102,6 +115,14 @@ class Reply:
                 cut = piece.text.split()
                 words.append(" ".join(cut[: int(len(cut) * share)]))
         return " ".join(w for w in words if w)
+
+
+@dataclass(frozen=True)
+class Cut:
+    """A reply the caller's words stopped, until it's clear whether a turn follows them."""
+
+    reply: Reply
+    heard: str
 
 
 @dataclass(frozen=True)
@@ -121,6 +142,7 @@ class CallSession:
         transport: Transport,
         *,
         silence_seconds: float = SILENCE_SECONDS,
+        quiet_seconds: float = QUIET_SECONDS,
         max_seconds: float = MAX_CALL_SECONDS,
         stt_model: str | None = None,
         tts_voice: str | None = None,
@@ -133,6 +155,7 @@ class CallSession:
         self.transport = transport
         self.format = transport.format
         self.silence_seconds = silence_seconds
+        self.quiet_seconds = quiet_seconds
         self.max_seconds = max_seconds
         self.stt_model = stt_model  # given only for real speech services, which are billed
         self.tts_voice = tts_voice
@@ -147,7 +170,9 @@ class CallSession:
         self._turn_started: float | None = None
         self._first_audio_logged = True
         self._carried: list[str] = []
+        self._cut: Cut | None = None
         self._silence: asyncio.Task[None] | None = None
+        self._quiet: asyncio.Task[None] | None = None
 
     @property
     def speaking(self) -> bool:
@@ -216,8 +241,10 @@ class CallSession:
     async def _heard(self, event: ListenEvent) -> None:
         if isinstance(event, SpeechStarted):
             self._cancel_silence()
+            self._watch_quiet()
         elif isinstance(event, Words):
             self._cancel_silence()
+            self._watch_quiet()
             if event.text and self.speaking:
                 if _stray(event):
                     self.recorder.stage("stray_word", text=event.text, confidence=event.confidence)
@@ -228,8 +255,10 @@ class CallSession:
             )
         elif isinstance(event, CallerFinished):
             self._cancel_silence()
+            self._cancel_quiet()
             if self.speaking:
                 await self._barge_in(event.text)
+            self._settle()
             text = " ".join([*self._carried, event.text])
             self._carried = []
             self._turn_started = self.monotonic()
@@ -240,35 +269,36 @@ class CallSession:
             self.recorder.stage("caller_finished", **data)
             await self.transport.send_event({"type": "turn", "text": text})
             if not self.conversation.ended:
-                self._start_reply(None, caller_text=text)
+                reply = self._next_reply(text)
+                self._play_reply(reply, self._think(reply, self.conversation.turn(text)))
 
     # ------------------------------------------------------------------ replies
 
-    def _start_reply(
-        self, lines: AsyncGenerator[str, None] | None, *, caller_text: str | None
-    ) -> None:
+    def _next_reply(self, caller_text: str | None, **details: Any) -> Reply:
         self.replies += 1
-        reply = Reply(self.replies, caller_text)
-        if lines is None:
-            assert caller_text is not None
-            lines = self._think(reply, caller_text)
+        return Reply(self.replies, caller_text, **details)
+
+    def _play_reply(self, reply: Reply, lines: AsyncGenerator[str, None]) -> None:
         self.reply = reply
         reply.task = asyncio.create_task(self._play(reply, lines))
 
     async def _say_fixed(self, text: str) -> None:
         """A line that needs no model: the greeting, or a prompt after silence."""
         await self.transport.send_event({"type": "agent", "reply": self.replies + 1, "text": text})
-        self._start_reply(self._fixed(text), caller_text=None)
+        self._play_reply(self._next_reply(None, fixed=text), self._lines([text]))
 
-    async def _fixed(self, text: str) -> AsyncGenerator[str, None]:
-        yield text
+    async def _lines(self, sentences: list[str]) -> AsyncGenerator[str, None]:
+        for sentence in sentences:
+            yield sentence
 
-    async def _think(self, reply: Reply, text: str) -> AsyncGenerator[str, None]:
+    async def _think(
+        self, reply: Reply, turn: AsyncGenerator[Event, None]
+    ) -> AsyncGenerator[str, None]:
         """The conversation's reply, as sentences to speak, while it is still being written."""
         splitter = SentenceSplitter()
         first = True
         reply.started = True
-        async with aclosing(self.conversation.turn(text)) as events:
+        async with aclosing(turn) as events:
             async for event in events:
                 if isinstance(event, Say):
                     await self.transport.send_event(
@@ -278,6 +308,7 @@ class CallSession:
                         if first:
                             first = False
                             self._stage("first_sentence")
+                        reply.sentences.append(sentence)
                         yield sentence
                 elif isinstance(event, ToolRan):
                     await self.transport.send_event(
@@ -290,11 +321,20 @@ class CallSession:
                         }
                     )
                 elif isinstance(event, TurnEnded):
+                    # The reply is in the history now; note it and its last words at once, in
+                    # case a barge-in stops this before the words are spoken.
                     reply.handover = event.handover
+                    reply.complete = not event.failed
+                    rest = splitter.flush()
+                    if rest:
+                        reply.sentences.append(rest)
+                        if first:
+                            first = False
+                            self._stage("first_sentence")
+                        yield rest
         rest = splitter.flush()
         if rest:
-            if first:
-                self._stage("first_sentence")
+            reply.sentences.append(rest)
             yield rest
 
     async def _play(self, reply: Reply, lines: AsyncGenerator[str, None]) -> None:
@@ -325,7 +365,7 @@ class CallSession:
                         done = True
                         break
                     parts.append(more)
-                await self._speak(reply, clean_for_speech(" ".join(parts)))
+                await self._speak(reply, clean_for_speech(" ".join(parts)), sentences=len(parts))
             await writing  # an error while writing the reply surfaces here
             if reply.caller_text is not None:
                 self._stage("reply_sent")
@@ -340,10 +380,10 @@ class CallSession:
                 with contextlib.suppress(asyncio.CancelledError):
                     await writing
 
-    async def _speak(self, reply: Reply, text: str) -> None:
+    async def _speak(self, reply: Reply, text: str, *, sentences: int = 1) -> None:
         if not text:
             return
-        piece = Piece(text)
+        piece = Piece(text, sentences=sentences)
         index = len(reply.pieces)
         reply.pieces.append(piece)
         framer = Framer(self.format.frame_bytes)
@@ -412,17 +452,77 @@ class CallSession:
         self.recorder.stage(
             "barge_in", reply=reply.number, heard_words=len(heard.split()), words=words
         )
+        self._settle()
+        self._cut = Cut(reply, heard)
+        await self.transport.send_event({"type": "barge_in", "heard": heard})
+        if self.conversation.ended:
+            self._settle()
+            await self._finish_conversation()  # the hand-over or goodbye still stands
+
+    def _settle(self) -> None:
+        """A turn follows the barge-in (or the call ends): what was heard of the stopped reply
+        goes into the call's record."""
+        cut, self._cut = self._cut, None
+        if cut is None:
+            return
+        reply = cut.reply
         if reply.caller_text is None:
-            self.recorder.agent_said(heard, interrupted=True)
+            self.recorder.agent_said(cut.heard, interrupted=True)
         elif reply.started:
-            self.conversation.interrupted(heard)
+            self.conversation.interrupted(cut.heard)
         else:
             # Interrupted before the conversation even saw the caller's words: keep them for
             # the next turn, so nothing they said is lost.
             self._carried.append(reply.caller_text)
-        await self.transport.send_event({"type": "barge_in", "heard": heard})
-        if self.conversation.ended:
-            await self._finish_conversation()  # the hand-over or goodbye still stands
+
+    async def _carry_on(self, cut: Cut) -> None:
+        """No turn followed the barge-in: the reply it stopped carries on."""
+        reply = cut.reply
+        self.recorder.stage("carry_on", reply=reply.number, heard_words=len(cut.heard.split()))
+        if reply.fixed is not None:
+            self.recorder.agent_said(cut.heard, interrupted=True)
+            self.recorder.agent_said(reply.fixed)
+            await self._say_fixed(reply.fixed)
+            return
+        assert reply.caller_text is not None
+        if not reply.started:
+            # Stopped before the conversation had the caller's words: give them to it now.
+            text = " ".join([*self._carried, reply.caller_text])
+            self._carried = []
+            again = self._next_reply(text)
+            await self._resumed(again)
+            self._play_reply(again, self._think(again, self.conversation.turn(text)))
+            return
+        if not reply.complete:
+            again = self._next_reply(reply.caller_text, started=True)
+            await self._resumed(again)
+            self._play_reply(again, self._think(again, self.conversation.resume(cut.heard)))
+            return
+        # Written in full: say it again from the first sentence of the piece that was playing.
+        spoken = sum(piece.sentences for piece in reply.pieces[: reply.played])
+        rest = reply.sentences[spoken:]
+        if not rest:
+            await self._after_reply(reply)  # all of it was heard; only the end mark was due
+            return
+        self.recorder.agent_said(cut.heard, interrupted=True)
+        self.recorder.agent_said(" ".join(rest))
+        again = self._next_reply(
+            reply.caller_text,
+            started=True,
+            complete=True,
+            sentences=list(rest),
+            handover=reply.handover,
+            heard_before=" ".join(w for w in [reply.heard_before, *reply.sentences[:spoken]] if w),
+        )
+        await self.transport.send_event(
+            {"type": "agent", "reply": again.number, "text": " ".join(rest)}
+        )
+        await self._resumed(again)
+        self._play_reply(again, self._lines(rest))
+
+    async def _resumed(self, reply: Reply) -> None:
+        """Tell the page this reply answers the caller's last words, as one after a turn does."""
+        await self.transport.send_event({"type": "resumed", "reply": reply.number})
 
     # ------------------------------------------------------------------ silence and the end
 
@@ -435,6 +535,28 @@ class CallSession:
         if self._silence is not None:
             self._silence.cancel()
             self._silence = None
+
+    def _watch_quiet(self) -> None:
+        """The caller made a sound: if no turn comes of it, carry on as if they hadn't."""
+        self._cancel_quiet()
+        if self.quiet_seconds > 0:
+            self._quiet = asyncio.create_task(self._wait_for_quiet())
+
+    def _cancel_quiet(self) -> None:
+        if self._quiet is not None:
+            self._quiet.cancel()
+            self._quiet = None
+
+    async def _wait_for_quiet(self) -> None:
+        await asyncio.sleep(self.quiet_seconds)
+        self._quiet = None
+        if self._ended.is_set() or self.conversation.ended:
+            return
+        cut, self._cut = self._cut, None
+        if cut is not None:
+            await self._carry_on(cut)
+        elif not self.speaking:
+            self._start_silence()  # the sound had stopped the silence timer
 
     async def _wait_for_the_caller(self) -> None:
         await asyncio.sleep(self.silence_seconds)
@@ -450,6 +572,7 @@ class CallSession:
 
     async def _shut_down(self, listening: asyncio.Task[None]) -> None:
         self._cancel_silence()
+        self._cancel_quiet()
         reply = self.reply
         if reply is not None and reply.task is not None and not reply.task.done():
             heard = reply.heard(self.monotonic())
@@ -458,6 +581,7 @@ class CallSession:
                 await reply.task
             if reply.caller_text is not None and reply.started:
                 self.conversation.interrupted(heard)  # the log shows what they heard
+        self._settle()
         await self.listener.close()
         listening.cancel()
         with contextlib.suppress(asyncio.CancelledError):

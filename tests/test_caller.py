@@ -56,6 +56,17 @@ def test_marks_come_back_when_playback_reaches_them() -> None:
     assert line.played[2] >= line.first_audio[2]
 
 
+def test_a_reply_carried_on_after_a_barge_in_counts_as_an_answer() -> None:
+    async def go() -> Line:
+        line = Line(BROWSER)
+        line.session = cast(CallSession, Session())
+        await line.send_event({"type": "turn", "text": "Hi"})  # reply 2 answers it
+        await line.send_event({"type": "resumed", "reply": 3})  # and 3 carries 2 on
+        return line
+
+    assert asyncio.run(go()).turn_replies == {2, 3}
+
+
 def test_a_clear_sends_back_waiting_marks_at_once_as_not_played() -> None:
     async def go() -> tuple[Line, Session]:
         line = Line(BROWSER)

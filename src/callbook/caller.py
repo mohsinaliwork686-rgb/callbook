@@ -88,6 +88,9 @@ class Line:
         if event.get("type") == "turn" and self.session is not None:
             # The session starts the reply to the caller's words right after telling the page.
             self.turn_replies.add(self.session.replies + 1)
+        elif event.get("type") == "resumed":
+            # A reply carried on after a barge-in that led nowhere: it answers the caller too.
+            self.turn_replies.add(int(event["reply"]))
         elif event.get("type") == "agent":
             self._reply = max(self._reply, int(event.get("reply", 0)))
 
