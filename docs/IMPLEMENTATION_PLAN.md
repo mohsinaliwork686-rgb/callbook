@@ -639,6 +639,23 @@ the caller's model added. Voice: the score against Thursday's 20 of 30, which of
 failures are gone, what the caller's model added, spelling refusals, resumed replies, speech
 retries and fallbacks, any stall (read from its recording), time to first sound and the cost.
 
+*Saturday 12 December: the first live voice run, stopped by hand after five calls,* because what
+failed was mostly the harness. The caller's model, at low effort, wrote its reasoning as text and
+all of it was spoken ("The receptionist asked me to confirm and spell my surname. The next scripted
+line ..."); reasoning starting with "Next" read as NEXT, most likely why one caller hung up on "Is
+that correct?". Its lines were made only after the answer had played, by the model and then Aura's
+REST endpoint over a slow connection: 2 to 13 s, once 24 s, so every "are you still there?" in the
+five calls was the caller still making a line, and one call ended for silence. A surname arrived as
+"c a" because Aura's audio for that line stopped after "C-A", not because of endpointing. And "It
+should be Lena, not Wenus" was heard as "Lina" and booked that way. What changed: only the caller's
+`<say>` tag is said, and an answer without one is a listed failure that leaves the fixed line; after
+the script ends the caller answers real questions; the caller starts on its line while the answer
+plays and gives it up for the fixed line if it isn't ready 5 s after the answer ends (results give
+`made_ms` and `late_ms`); a turn ending in a letter said on its own waits for `UtteranceEnd`, since
+a real caller spelling pauses between letters too; a corrected first name is spelled and read back
+before booking; and Ctrl+C stops a run cleanly, keeping the calls that finished. The rerun is still
+to come.
+
 ## 10. Risks
 
 | Risk | What I'll do |
