@@ -44,7 +44,7 @@ CHOSEN = [
 
 def keeps_to_the_lines() -> Recorded:
     """The caller's model, always happy with the fixed line."""
-    return Recorded([Streamed([("text", "NEXT")], output_tokens=3)] * 60)
+    return Recorded([Streamed([("text", "<say>NEXT</say>")], output_tokens=5)] * 60)
 
 
 def make_audio(scripts: list[CallScript], root: Path, only: list[str] = CHOSEN) -> None:
@@ -293,7 +293,9 @@ def test_the_callers_model_answers_by_voice_and_its_line_is_recorded(
         ],
         message_id=message_id,
     )
-    caller = Recorded([Streamed([("text", "P-E-D-A-L.")]), *keeps_to_the_lines().responses])
+    caller = Recorded(
+        [Streamed([("text", "<say>P-E-D-A-L.</say>")]), *keeps_to_the_lines().responses]
+    )
     code, out, deepgram, path = run(
         [script],
         [script],

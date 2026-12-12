@@ -16,6 +16,7 @@ from callbook.caller_brain import (
     FollowUps,
     ModelCaller,
     NextLine,
+    NoAnswer,
     Said,
     caller_prompt,
     needs_answer,
@@ -61,14 +62,77 @@ def test_only_a_reply_that_asks_something_needs_an_answer() -> None:
     assert needs_answer("Which would you like?")
     assert needs_answer("Could you spell your surname for me.")
     assert needs_answer("Please give me your number.")
+    # Said with no question mark on the voice run of 12 December, and answered with the fixed
+    # line, which was the time again.
+    assert needs_answer("Thanks, Tom. Please go on spelling your surname, starting from C A.")
     assert not needs_answer("You're booked in. Bye!")
 
 
-def test_next_means_the_fixed_line_and_anything_else_is_the_callers_words() -> None:
-    assert read_answer("NEXT") is None and read_answer(" next. ") is None
-    assert read_answer('Caller: "P-E-D-A-L."') == "P-E-D-A-L."
-    assert read_answer("No, it's Pedal,\n P-E-D-A-L.") == "No, it's Pedal, P-E-D-A-L."
-    assert read_answer("") is None
+def test_only_the_say_tag_is_read_next_for_the_fixed_line() -> None:
+    assert read_answer("<say>NEXT</say>") is None and read_answer("<say> next. </say>") is None
+    assert read_answer('<say>Caller: "P-E-D-A-L."</say>') == "P-E-D-A-L."
+    assert read_answer("<say>No, it's Pedal,\n P-E-D-A-L.</say>") == "No, it's Pedal, P-E-D-A-L."
+    # Only the whole answer NEXT is the fixed line: a sentence that starts with the word isn't.
+    assert read_answer("<say>Next Saturday would suit me better.</say>") == (
+        "Next Saturday would suit me better."
+    )
+    # The last tag counts, and one cut off before it closed still says what it says.
+    assert read_answer("<say>NEXT</say> No, wait. <say>Yes, that's right.</say>") == (
+        "Yes, that's right."
+    )
+    assert read_answer("It asks for the spelling. <say>P-E-D-A-L.") == "P-E-D-A-L."
+    for unusable in ("", "NEXT", "<say></say>", "<say> . </say>"):
+        with pytest.raises(NoAnswer):
+            read_answer(unusable)
+
+
+# What the caller's model wrote on 12 December, with no tag to say where the caller's words were.
+# By voice, Aura spoke all of the first one to the receptionist (book-basic-service-thursday).
+LEAKED = [
+    "The receptionist asked me to confirm and spell my surname. The next scripted line is just "
+    "repeating the time, which doesn't answer this. I should confirm and spell the surname. "
+    "Yes, that's right. The surname is C-A-S-S-E-T-T-E.",
+    # The reasoning ends in NEXT, and was spoken as well (book-closed-day).
+    "The receptionist asked me to spell the surname and give my first name. The caller already "
+    "did both, so the scripted line repeats the name and number. Does it answer the question? "
+    "It doesn't really answer the request for a letter-by-letter spelling, but the caller already "
+    "gave the spelling. The scripted line follows on naturally as a confirmation of details, so "
+    "NEXT fits best. NEXT",
+    # From the text run: the reasoning, then the words, with nothing between to tell them apart.
+    'The caller is asked for their number again, so the scripted line "One o\'clock." does not '
+    "answer that. The caller should give the correct number now, as the facts say. 07700 900206",
+]
+
+
+@pytest.mark.parametrize("answer", LEAKED)
+def test_reasoning_with_no_tag_is_never_said(answer: str) -> None:
+    with pytest.raises(NoAnswer, match="no <say> tag"):
+        read_answer(answer)
+
+
+def test_reasoning_that_starts_with_next_is_not_taken_for_next() -> None:
+    # The old reading took the first word, so reasoning that began "Next" meant the fixed line.
+    # With the script over, that is a hang-up: likely what happened in book-puncture-today on 12
+    # December, where the caller hung up on "Is that correct?" (the model's words weren't kept).
+    reasoning = (
+        "Next scripted line: none, the script has ended. The receptionist asks me to confirm the "
+        "spelling S-P-O-K-E, which is right."
+    )
+    with pytest.raises(NoAnswer):
+        read_answer(reasoning)
+    assert read_answer(f"{reasoning} <say>Yes, that's right, S-P-O-K-E.</say>") == (
+        "Yes, that's right, S-P-O-K-E."
+    )
+    assert read_answer(
+        "The receptionist asked me to confirm and spell my surname. The next scripted line is "
+        "just the time again. <say>Yes, that's right. It's C-A-S-S-E-T-T-E.</say>"
+    ) == ("Yes, that's right. It's C-A-S-S-E-T-T-E.")
+
+
+def test_the_instructions_ask_for_the_tag_and_an_answer_after_the_script_ends() -> None:
+    assert "<say>NEXT</say>" in CALLER_INSTRUCTIONS
+    assert "anything outside it is never heard" in CALLER_INSTRUCTIONS
+    assert "When no scripted line is left, still answer a real question" in CALLER_INSTRUCTIONS
 
 
 def test_the_model_is_given_the_facts_the_call_and_the_next_line() -> None:
@@ -99,7 +163,9 @@ def test_it_is_asked_only_after_a_question_and_adds_at_most_the_limit() -> None:
 
 
 def test_the_model_caller_is_a_plain_request_and_its_cost_is_metered() -> None:
-    recorded = Recorded([Streamed([("text", "P-E-D-A-L.")]), Streamed([("text", "NEXT")])])
+    recorded = Recorded(
+        [Streamed([("text", "<say>P-E-D-A-L.</say>")]), Streamed([("text", "<say>NEXT</say>")])]
+    )
     budget = Budget({"claude": 0.10})
     caller = ModelCaller(MeteredLLM(ClaudeLLM(recorded.client()), budget, max_tokens=2048))
 
@@ -116,6 +182,15 @@ def test_the_model_caller_is_a_plain_request_and_its_cost_is_metered() -> None:
     assert "<caller_facts>" in body["messages"][0]["content"]
     assert caller.asked == 2 and caller.cost > 0
     assert budget.spent["claude"] == pytest.approx(caller.cost)
+
+
+def test_an_answer_with_no_tag_is_a_failure_and_the_fixed_line_goes() -> None:
+    recorded = Recorded([Streamed([("text", LEAKED[0])])])
+    caller = ModelCaller(ClaudeLLM(recorded.client()))
+    assert asyncio.run(caller.answer(FACTS, SAID, "Yes please.")) is None
+    [failure] = caller.failures
+    assert failure.startswith("no <say> tag in the caller model's answer: 'The receptionist")
+    assert len(failure) < 140 and caller.asked == 1 and caller.cost > 0
 
 
 def test_a_failed_model_call_falls_back_to_the_fixed_line() -> None:

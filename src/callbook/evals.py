@@ -462,12 +462,14 @@ def run_text_eval(
                 budget,
                 max_tokens=MAX_TOKENS,
             )
-            spent = caller.cost
+            spent, failed = caller.cost, len(caller.failures)
             try:
                 run = await _run_text(script, llm, business, log, caller)
             except BudgetStop:
                 return
-            calls.append(_text_call(script, run, log, llm, caller.cost - spent))
+            calls.append(
+                _text_call(script, run, log, llm, caller.cost - spent, caller.failures[failed:])
+            )
             _progress(out, calls[-1])
 
     asyncio.run(go())
@@ -517,20 +519,33 @@ async def _run_text(
         )
 
 
-def caller_lines_data(run: ScriptRun, cost: float) -> dict[str, Any]:
-    """Each line the caller said, marked when their model added it, and what that model did."""
+def caller_lines_data(run: ScriptRun, cost: float, failures: Sequence[str] = ()) -> dict[str, Any]:
+    """Each line the caller said, marked when their model added it, and what that model did:
+    `failures` are its answers that couldn't be used (an error, or no <say> tag), each of which
+    left the fixed line to go instead."""
     added = sum(1 for line in run.lines if line.generated)
     return {
         "lines": [
             {"turn": line.turn, "said": line.text, "generated": line.generated}
             for line in run.lines
         ],
-        "caller_model": {"asked": run.asked, "lines_added": added, "cost_usd": round(cost, 6)},
+        "caller_model": {
+            "asked": run.asked,
+            "lines_added": added,
+            "failures": len(failures),
+            "cost_usd": round(cost, 6),
+        },
+        "caller_problems": [f"the caller's model: {failure}" for failure in failures],
     }
 
 
 def _text_call(
-    script: CallScript, run: ScriptRun, log: CallLog, llm: MeteredLLM, caller_cost: float
+    script: CallScript,
+    run: ScriptRun,
+    log: CallLog,
+    llm: MeteredLLM,
+    caller_cost: float,
+    caller_failures: Sequence[str] = (),
 ) -> dict[str, Any]:
     record = log.get(run.call_id)
     assert record is not None
@@ -545,7 +560,7 @@ def _text_call(
         **call_numbers(record),
         "unmetered_model_calls": llm.unmetered,
         "first_text_ms": [round(ms, 1) for ms in record.turn_latencies()],
-        **caller_lines_data(run, caller_cost),
+        **caller_lines_data(run, caller_cost, caller_failures),
         "transcript": transcript(record, generated=[line.generated for line in run.lines]),
     }
 
@@ -748,6 +763,7 @@ async def voice_call(
             services.synthesize, caller_voice(options.audio, script.id), audio_format, budget
         )
         asked_before = 0.0 if caller_brain is None else caller_brain.cost
+        failed_before = 0 if caller_brain is None else len(caller_brain.failures)
         caller = VoiceCaller(
             script,
             audio,
@@ -771,6 +787,7 @@ async def voice_call(
     record = log.get(conversation.recorder.id)
     assert record is not None
     caller_cost = 0.0 if caller_brain is None else caller_brain.cost - asked_before
+    failures = [] if caller_brain is None else caller_brain.failures[failed_before:]
     added = {f"caller-added-{k}.wav": s.audio for k, s in enumerate(_added(report.lines), 1)}
     data: dict[str, Any] = {
         "id": script.id,
@@ -796,11 +813,12 @@ async def voice_call(
         "caller_model": {
             "asked": 0 if follow is None else follow.asked,
             "lines_added": len(added),
+            "failures": len(failures),
             "cost_usd": round(caller_cost, 6),
             "speech_characters": spoken.characters,
             "speech_cost_usd": round(spoken.cost, 6),
         },
-        "caller_problems": report.problems,
+        "caller_problems": [f"the caller's model: {f}" for f in failures] + report.problems,
         "caller_gave_up": report.gave_up,
         "turns": voice_turns(record),
         "barge_ins": record.barge_ins(),

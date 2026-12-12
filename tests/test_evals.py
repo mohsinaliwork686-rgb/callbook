@@ -162,7 +162,9 @@ def test_a_text_run_asks_the_callers_model_and_marks_what_it_added(
     scripts: list[CallScript], business: Business, tmp_path: Path
 ) -> None:
     chosen = pick_scripts(scripts, ["book-basic-service-thursday"])
-    caller = Recorded([Streamed([("text", "NEXT")]) for _ in range(3)])
+    # The last answer forgot the tag: it counts as a failure, and the fixed line goes.
+    answers = ["<say>NEXT</say>", "<say>NEXT</say>", "Nothing else is asked, so NEXT"]
+    caller = Recorded([Streamed([("text", answer)]) for answer in answers])
     out = io.StringIO()
     code = run_text_eval(
         chosen,
@@ -188,7 +190,15 @@ def test_a_text_run_asks_the_callers_model_and_marks_what_it_added(
     # Its spend is on the same meter, but not in the call's own cost.
     meter = data["spend"]["spent_usd"]["claude"]
     assert meter == pytest.approx(call["cost_usd"]["claude"] + call["caller_model"]["cost_usd"])
-    assert "the caller's model: asked 3 times, added 0 lines" in out.getvalue()
+    assert call["caller_model"]["failures"] == data["summary"]["caller_model"]["failures"] == 1
+    assert call["caller_problems"] == [
+        "the caller's model: no <say> tag in the caller model's answer: "
+        "'Nothing else is asked, so NEXT'"
+    ]
+    assert (
+        "the caller's model: asked 3 times, added 0 lines, 1 answer it couldn't use "
+        "(the fixed line went)" in out.getvalue()
+    )
 
 
 def test_the_estimate_follows_the_scripts_and_errs_high(

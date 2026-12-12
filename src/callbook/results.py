@@ -182,6 +182,7 @@ def summarise(calls: Sequence[dict[str, Any]], *, voice: bool) -> dict[str, Any]
         "caller_model": {
             "asked": sum(c.get("caller_model", {}).get("asked", 0) for c in calls),
             "lines_added": sum(c.get("caller_model", {}).get("lines_added", 0) for c in calls),
+            "failures": sum(c.get("caller_model", {}).get("failures", 0) for c in calls),
             "cost_usd": round(sum(c.get("caller_model", {}).get("cost_usd", 0) for c in calls), 6),
         },
     }
@@ -334,9 +335,15 @@ def describe_run(data: dict[str, Any], path: Path | None = None) -> list[str]:
                 f"; Aura spoke them at run time, {caller['speech_characters']} characters, "
                 f"{_usd(caller['speech_cost_usd'])}"
             )
+        unused = ""
+        if caller.get("failures"):
+            count = int(caller["failures"])
+            unused = (
+                f", {count} answer{'' if count == 1 else 's'} it couldn't use (the fixed line went)"
+            )
         lines.append(
             f"  the caller's model: asked {caller['asked']} times, added {caller['lines_added']} "
-            f"lines, {_usd(caller['cost_usd'])}{spoken}"
+            f"lines{unused}, {_usd(caller['cost_usd'])}{spoken}"
         )
     spent = data.get("spend", {}).get("spent_usd", {})
     if spent:

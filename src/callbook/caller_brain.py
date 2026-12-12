@@ -9,8 +9,12 @@ bike, what they want and which they'd prefer, a message or a person. Only these 
 
 After a reply that asks something, a model playing the caller (`ModelCaller`: Claude Haiku 5.5 at
 low effort, whatever the receptionist runs on, so runs stay comparable) gets those facts, the
-call so far and the next fixed line, and says either NEXT, for the fixed line, or the caller's
-words instead. The fixed lines stay the backbone: the model only fills a gap, and at most
+call so far and the next fixed line, and answers in one `<say>` tag: NEXT, for the fixed line, or
+the caller's words instead. Only the tag is read. At low effort the model often writes its
+reasoning as plain text, and on the first live voice run of 12 December that reasoning was
+spoken to the receptionist ("The receptionist asked me to confirm and spell my surname. The next
+scripted line ..."), so text outside the tag is never said, and an answer with no tag counts as
+a failure. The fixed lines stay the backbone: the model only fills a gap, and at most
 `MAX_EXTRA_LINES` times a call. If it fails, the fixed line goes. The text run and the voice run
 use the same `FollowUps`, and with `--fake` the caller is `NextLine`, which always takes the
 fixed line."""
@@ -39,24 +43,31 @@ You are playing a caller in a test of an automated phone receptionist for a bike
 The caller's lines are scripted. After each reply from the receptionist, decide whether the \
 caller's next scripted line answers it.
 
+Give your answer in one <say> tag, as the last thing you write. Only what is inside the tag is \
+said down the line; anything outside it is never heard.
 - If the next scripted line answers what the receptionist just asked, or follows on naturally, \
-write only: NEXT
-- Otherwise write what the caller says instead: plain spoken words, one or two short sentences, \
-with no quotation marks or stage directions. The scripted line still comes after yours.
+write <say>NEXT</say>
+- Otherwise put what the caller says instead in the tag, for example <say>Yes, that's \
+right.</say>: plain spoken words, one or two short sentences, with no quotation marks, stage \
+directions or reasons. The scripted line still comes after yours.
 - Use only the caller's facts. Never make up anything that isn't in them: no other names, \
 numbers, references, days, times, bikes or problems. If you're asked for something the facts \
 don't have, say you don't know.
 - You may say yes or no, spell the surname letter by letter, repeat the phone number or the \
 booking reference, correct anything the receptionist got wrong (a misheard name, spelling, \
 number, day or time), and choose between a message and being put through as the facts say.
-- When no scripted line is left and the receptionist only asks whether there's anything else, \
-or says goodbye, write NEXT: the caller hangs up."""
+- When no scripted line is left, still answer a real question in the caller's words: say whether \
+a read-back is right, give or confirm a spelling, choose between what is offered. Write \
+<say>NEXT</say>, and the caller hangs up, only when the receptionist asks whether there's \
+anything else, or says goodbye."""
 
 # A reply that asks something: a question, or a request to spell, repeat or confirm.
 _ASKS = re.compile(
-    r"\?|\b(spell|repeat|confirm|could you|can you|would you|please (?:give|tell|say))\b",
+    r"\?|\b(spell\w*|repeat|confirm|could you|can you|would you|please (?:give|tell|say))\b",
     re.IGNORECASE,
 )
+# The caller's words: the last <say> tag, closed or not (a reply cut off by max_tokens).
+_SAY = re.compile(r"<say>(.*?)(?:</say>|$)", re.IGNORECASE | re.DOTALL)
 
 # What has been said on the call, in order: ("caller" or "receptionist", the words).
 Said = Sequence[tuple[str, str]]
@@ -146,14 +157,29 @@ def caller_request(facts: CallerFacts, said: Said, next_line: str | None) -> Mod
     )
 
 
+class NoAnswer(ValueError):
+    """The model's answer had no <say> tag, so nothing in it can be said."""
+
+
 def read_answer(text: str) -> str | None:
-    """The model's answer as the caller's words, or None for the next fixed line."""
+    """The caller's words from the model's answer, or None for the next fixed line (NEXT). Only
+    the last <say> tag counts; reasoning around it is dropped. NoAnswer if there's no tag, or
+    nothing in it."""
+    tags = _SAY.findall(text)
+    if not tags:
+        raise NoAnswer(f"no <say> tag in the caller model's answer: {_preview(text)}")
+    words = " ".join(tags[-1].split())
+    if words.lower().startswith("caller:"):
+        words = words[len("caller:") :].strip()
+    words = words.strip("\"'“”")
+    if not words.strip(" .:!,"):
+        raise NoAnswer("an empty <say> tag in the caller model's answer")
+    return None if words.strip(" .:!,").upper() == NEXT else words
+
+
+def _preview(text: str, limit: int = 80) -> str:
     text = " ".join(text.split())
-    if text.lower().startswith("caller:"):
-        text = text[len("caller:") :].strip()
-    text = text.strip("\"'“”")
-    first = text.split(" ", 1)[0].strip(".:!,").upper() if text else NEXT
-    return None if first == NEXT else text
+    return repr(text if len(text) <= limit else text[: limit - 3] + "...")
 
 
 class CallerBrain(Protocol):
@@ -198,7 +224,11 @@ class ModelCaller:
         except LLMError as exc:
             self.failures.append(str(exc))
             return None  # the fixed line, then
-        return read_answer("".join(parts))
+        try:
+            return read_answer("".join(parts))
+        except NoAnswer as exc:
+            self.failures.append(str(exc))
+            return None
 
 
 @dataclass
