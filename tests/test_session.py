@@ -626,7 +626,52 @@ def test_a_piece_that_starts_then_stalls_is_tried_again(
     asyncio.run(run())
     assert voice.tries == 3  # the greeting, then "Yes." twice
     [retry] = [e.data for e in call.record().events if e.data.get("name") == "speech_retry"]
-    assert retry["why"] == "the audio took longer than 0.6 seconds"
+    assert retry["why"] == "no more audio for 0.05 seconds"
+
+
+class TricklingVoice:
+    """The fake voice, except that on the tries listed each frame comes `gap` seconds after the
+    one before, slower than it plays, as on a slow connection."""
+
+    def __init__(self, slow: set[int], gap: float) -> None:
+        self.inner = FakeSpeaker()
+        self.slow = slow
+        self.gap = gap
+        self.tries = 0
+
+    async def speak(self, text: str) -> AsyncGenerator[bytes, None]:
+        self.tries += 1
+        slow = self.tries in self.slow
+        async for chunk in self.inner.speak(text):
+            if slow:
+                await asyncio.sleep(self.gap)
+            yield chunk
+
+
+def test_audio_that_comes_slowly_but_keeps_coming_plays_on_and_isnt_said_twice(
+    parts: tuple[Path, Business, FixedClock],
+) -> None:
+    # 12 December: on a slow connection a reply's audio took over 31 s to come, a limit on the
+    # whole piece stopped it while it was still coming, and the retry said all of it again.
+    # "Yes." is 13 frames, a little over a second at 80 ms a frame: longer than the old limit
+    # for the whole piece (0.25 s and twice its length at 14 characters a second, 0.82 s), but
+    # never 0.25 s without audio.
+    voice = TricklingVoice({2}, gap=0.08)
+    llm = ScriptedLLM.of([ScriptedReply("Yes.")])
+    call = Call(*parts, llm, speaker=voice, speech_seconds=0.25)
+
+    async def run() -> None:
+        task = call.start()
+        await until(lambda: call.played("1.end"))
+        call.listener.say(*turn("Are you open?"))
+        await until(lambda: call.played("2.end"), timeout=5.0)
+        call.listener.finish()
+        await task
+
+    asyncio.run(run())
+    assert voice.tries == 2  # the greeting, then "Yes." once
+    assert "speech_retry" not in call.stages()
+    assert not [e for e in call.record().events if e.kind == "error"]
 
 
 def test_a_piece_that_fails_twice_says_the_line_broke_up_and_the_call_goes_on(

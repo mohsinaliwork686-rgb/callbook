@@ -23,11 +23,13 @@ the caller heard; a reply already written in full is said again from the piece t
 Any sound from the caller with no turn after it starts the silence timer again, which the sound
 had stopped.
 
-Speech that stalls: each piece has a time limit, for its first audio and for all of it. Past it,
-or on the voice's error, the voice starts again on a new connection and the piece is tried once
-more; if that fails too, the caller hears a short line saying the line broke up, the error goes
-into the call log, and the call goes on. On Thursday's voice run two replies stopped after their
-first piece with no error at all, and the caller waited in silence until they gave up.
+Speech that stalls: each piece has a time limit, for its first audio and then for each gap in
+it. Past it, or on the voice's error, the voice starts again on a new connection and the piece
+is tried once more; if that fails too, the caller hears a short line saying the line broke up,
+the error goes into the call log, and the call goes on. On Thursday's voice run two replies
+stopped after their first piece with no error at all, and the caller waited in silence until they
+gave up. Audio that is still coming is never cut off, however slowly it comes: a limit on the
+whole piece did that on a slow connection, and the retry said the sentence a second time.
 
 Times go into the call log as stages, in milliseconds from the moment the caller finished
 speaking: `caller_finished` (with where in the audio their last word ended, and when the audio
@@ -54,8 +56,8 @@ SILENCE_SECONDS = 8.0
 MAX_CALL_SECONDS = 300.0  # five minutes: the demo's limit (plan, section 10)
 STRAY_CONFIDENCE = 0.6  # one interim word guessed below this doesn't stop a reply
 QUIET_SECONDS = 2.5  # after the caller's last sound with no turn, the line counts as quiet again
-FIRST_AUDIO_SECONDS = 5.0  # from asking for a piece of speech to its first audio
-SPEECH_PACE = 14.0  # characters a second, about Aura's: all of a piece may take twice that long
+# From asking for a piece of speech to its first audio, and the longest gap in its audio after.
+FIRST_AUDIO_SECONDS = 5.0
 BROKE_UP = "Sorry, the line broke up for a moment."
 BROKE_UP_AGAIN = f"{BROKE_UP} Could you say that again?"
 BROKE_UP_HELP = f"{BROKE_UP} How can I help?"
@@ -418,23 +420,27 @@ class CallSession:
         await self.transport.send_mark(f"{reply.number}.{index}")
 
     async def _voice(self, reply: Reply, piece: Piece, text: str) -> None:
-        """One try at a piece: its audio to the caller, within the time limits."""
+        """One try at a piece: its audio to the caller, within the time limit, which is for the
+        first audio and then for each wait for more. Audio that keeps coming plays on, however
+        slowly: on the second live voice run of 12 December a slow connection brought a reply's
+        audio at less than real time, a limit on the whole piece stopped it at 31 seconds while
+        it was still coming, and the retry said the whole sentence again."""
         loop = asyncio.get_running_loop()
         framer = Framer(self.format.frame_bytes)
-        whole = self.speech_seconds + 2 * len(text) / SPEECH_PACE
         started = False
         try:
             async with asyncio.timeout(self.speech_seconds) as limit:
                 async with aclosing(self.speaker.speak(text)) as audio:
                     async for chunk in audio:
-                        if not started:
-                            started = True
-                            limit.reschedule(loop.time() + whole)
+                        started = True
+                        limit.reschedule(loop.time() + self.speech_seconds)
                         for frame in framer.push(chunk):
                             await self._send_audio(reply, piece, frame)
+                        # The wait is for the voice, not for the caller's side taking the audio.
+                        limit.reschedule(loop.time() + self.speech_seconds)
         except TimeoutError as exc:
             if started:
-                raise SpeakError(f"the audio took longer than {whole:.1f} seconds") from exc
+                raise SpeakError(f"no more audio for {self.speech_seconds:g} seconds") from exc
             raise SpeakError(f"no audio for {self.speech_seconds:g} seconds") from exc
         tail = framer.flush()
         if len(tail) % self.format.sample_width:
