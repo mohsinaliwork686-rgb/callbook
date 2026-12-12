@@ -12,6 +12,7 @@ import pytest
 from callbook.business import Business
 from callbook.caller_brain import (
     CALLER_INSTRUCTIONS,
+    CALLER_MAX_TOKENS,
     CallerFacts,
     FollowUps,
     ModelCaller,
@@ -25,6 +26,7 @@ from callbook.caller_brain import (
 from callbook.calls import CallLog
 from callbook.claude import ClaudeLLM
 from callbook.clock import FixedClock
+from callbook.evals import caller_llm, caller_model
 from callbook.llm import LLMError, ModelRequest, ScriptedLLM, ScriptedReply, ToolCall
 from callbook.results import transcript
 from callbook.scripts import parse_script, run_script
@@ -198,6 +200,31 @@ def test_the_model_caller_is_a_plain_request_and_its_cost_is_metered() -> None:
     assert "<caller_facts>" in body["messages"][0]["content"]
     assert caller.asked == 2 and caller.cost > 0
     assert budget.spent["claude"] == pytest.approx(caller.cost)
+
+
+def test_the_callers_model_writes_only_its_tag_with_no_thinking_and_few_tokens() -> None:
+    # 12 December, second run: a line of the caller's own took 3 to 8 seconds to make, and
+    # only the tag is used, so the model isn't asked to think or to write anything else.
+    recorded = Recorded([Streamed([("text", "<say>NEXT</say>")])])
+    caller = caller_model(caller_llm(recorded.client()), Budget({"claude": 0.10}))
+    assert asyncio.run(caller.answer(FACTS, SAID, "Yes please.")) is None
+    body = recorded.bodies[0]
+    assert body["thinking"] == {"type": "disabled"} and body["output_config"] == {"effort": "low"}
+    assert body["max_tokens"] == CALLER_MAX_TOKENS <= 256
+    assert "with nothing before or after it" in CALLER_INSTRUCTIONS
+
+
+def test_an_answer_cut_off_inside_its_tag_is_a_failure_not_words_to_say() -> None:
+    cut = Streamed([("text", "<say>Yes, that's right, it's P-E-D")], stop_reason="max_tokens")
+    caller = ModelCaller(ClaudeLLM(Recorded([cut]).client()))
+    assert asyncio.run(caller.answer(FACTS, SAID, "Yes please.")) is None
+    [failure] = caller.failures
+    assert failure.startswith("the caller model's answer was cut off in its <say> tag")
+    # Cut off after the tag closed, the answer stands.
+    done = Streamed([("text", "<say>Yes.</say> Because")], stop_reason="max_tokens")
+    caller = ModelCaller(ClaudeLLM(Recorded([done]).client()))
+    assert asyncio.run(caller.answer(FACTS, SAID, "Yes please.")) == "Yes."
+    assert caller.failures == []
 
 
 def test_an_answer_with_no_tag_is_a_failure_and_the_fixed_line_goes() -> None:

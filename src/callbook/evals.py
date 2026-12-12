@@ -41,6 +41,7 @@ from callbook.caller_brain import (
     CALLER_EFFORT,
     CALLER_MAX_TOKENS,
     CALLER_MODEL,
+    CALLER_THINKING,
     MAX_EXTRA_LINES,
     CallerBrain,
     FollowUps,
@@ -126,8 +127,9 @@ TOOL_RESULT_TOKENS = 150
 REPLY_MARGIN = 1.5
 # Seconds a voice turn adds on top of the audio: the end-of-speech wait and the answer's delay.
 TURN_OVERHEAD_SECONDS = 2.0
-# The caller's model, also guesses: what one answer writes (low effort's thinking, then NEXT or a
-# short line), and how many lines it adds to a call that has caller facts. Thursday's run lost
+# The caller's model, also guesses: what one answer writes (its <say> tag alone, NEXT or a short
+# line, though it may still reason first), and how many lines it adds to a call that has caller
+# facts. Thursday's run lost
 # five calls in thirty to a question the next line didn't answer, and the read-back now asks for
 # the surname's spelling, so one a call errs high; the cap allows MAX_EXTRA_LINES. Each added line
 # is a short answer ("Yes, it's P-E-D-A-L.") and gets a reply of about a sentence and a half.
@@ -337,7 +339,8 @@ def describe_claude(est: ClaudeEstimate, model: str, cap: float) -> list[str]:
     ]
     if est.caller_calls:
         lines.append(
-            f"    the caller's model ({CALLER_MODEL}, {CALLER_EFFORT} effort): asked about "
+            f"    the caller's model ({CALLER_MODEL}, {CALLER_EFFORT} effort, thinking "
+            f"{CALLER_THINKING}): asked about "
             f"{_count(est.caller_calls, 'time')}, after replies that ask something, about "
             f"${est.caller_cost:.3f}; about {_count(est.added_lines, 'line')} of its own expected "
             f"(at most {MAX_EXTRA_LINES} a call), each a model call more, counted above"
@@ -497,7 +500,13 @@ def run_text_eval(
 
 def caller_llm(client: anthropic.AsyncAnthropic) -> LLM:
     """The model playing the caller (caller_brain.py), whatever model the receptionist runs on."""
-    return ClaudeLLM(client, model=CALLER_MODEL, effort=CALLER_EFFORT, thinking="adaptive")
+    return ClaudeLLM(
+        client,
+        model=CALLER_MODEL,
+        effort=CALLER_EFFORT,
+        thinking=CALLER_THINKING,
+        max_tokens=CALLER_MAX_TOKENS,
+    )
 
 
 def caller_model(llm: LLM, budget: Budget) -> ModelCaller:

@@ -17,7 +17,14 @@ scripted line ..."), so text outside the tag is never said, and an answer with n
 a failure. The fixed lines stay the backbone: the model only fills a gap, and at most
 `MAX_EXTRA_LINES` times a call. If it fails, the fixed line goes. The text run and the voice run
 use the same `FollowUps`, and with `--fake` the caller is `NextLine`, which always takes the
-fixed line."""
+fixed line.
+
+In a voice run the caller's line has to be ready soon after the answer ends, and on the second
+live run of 12 December one took 3 to 8 seconds to make (the model, then Aura), about 5 at the
+median. The model's part of that is mostly what it writes, and nothing but the tag is used: so
+thinking is off, it is asked for the tag alone, and `CALLER_MAX_TOKENS` is far above a tag of
+two short sentences but cuts short an answer that runs on. One cut off inside its tag is a
+failure, not words to say."""
 
 from __future__ import annotations
 
@@ -27,7 +34,7 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from callbook.claude import DEFAULT_MODEL, MAX_TOKENS
+from callbook.claude import DEFAULT_MODEL
 from callbook.llm import LLM, LLMError, ModelRequest, TextDelta
 from callbook.prices import model_cost
 from callbook.tools import spelled_letters
@@ -35,7 +42,8 @@ from callbook.tools import spelled_letters
 MAX_EXTRA_LINES = 4  # lines the caller's model may add to one call
 CALLER_MODEL = DEFAULT_MODEL
 CALLER_EFFORT = "low"
-CALLER_MAX_TOKENS = MAX_TOKENS
+CALLER_THINKING = "disabled"
+CALLER_MAX_TOKENS = 256
 NEXT = "NEXT"
 
 CALLER_INSTRUCTIONS = """\
@@ -43,8 +51,9 @@ You are playing a caller in a test of an automated phone receptionist for a bike
 The caller's lines are scripted. After each reply from the receptionist, decide whether the \
 caller's next scripted line answers it.
 
-Give your answer in one <say> tag, as the last thing you write. Only what is inside the tag is \
-said down the line; anything outside it is never heard.
+Write only your answer, in one <say> tag, with nothing before or after it: no reasoning, notes \
+or explanation. Only what is inside the tag is said down the line; anything outside it is never \
+heard.
 - If the next scripted line answers what the receptionist just asked, or follows on naturally, \
 write <say>NEXT</say>
 - Otherwise put what the caller says instead in the tag, for example <say>Yes, that's \
@@ -68,8 +77,10 @@ _ASKS = re.compile(
     r"\?|\b(spell\w*|repeat|confirm|could you|can you|would you|please (?:give|tell|say))\b",
     re.IGNORECASE,
 )
-# The caller's words: the last <say> tag, closed or not (a reply cut off by max_tokens).
+# The caller's words: the last <say> tag, closed or not.
 _SAY = re.compile(r"<say>(.*?)(?:</say>|$)", re.IGNORECASE | re.DOTALL)
+# A last <say> tag that is never closed.
+_OPEN_TAG = re.compile(r"<say>(?:(?!</say>).)*$", re.IGNORECASE | re.DOTALL)
 
 # What has been said on the call, in order: ("caller" or "receptionist", the words).
 Said = Sequence[tuple[str, str]]
@@ -175,13 +186,15 @@ class NoAnswer(ValueError):
     """The model's answer had no <say> tag, so nothing in it can be said."""
 
 
-def read_answer(text: str) -> str | None:
+def read_answer(text: str, *, cut_off: bool = False) -> str | None:
     """The caller's words from the model's answer, or None for the next fixed line (NEXT). Only
     the last <say> tag counts; reasoning around it is dropped. NoAnswer if there's no tag, or
-    nothing in it."""
+    nothing in it, or the answer was `cut_off` (at max_tokens) inside it."""
     tags = _SAY.findall(text)
     if not tags:
         raise NoAnswer(f"no <say> tag in the caller model's answer: {_preview(text)}")
+    if cut_off and _OPEN_TAG.search(text):
+        raise NoAnswer(f"the caller model's answer was cut off in its <say> tag: {_preview(text)}")
     words = " ".join(tags[-1].split())
     if words.lower().startswith("caller:"):
         words = words[len("caller:") :].strip()
@@ -228,6 +241,7 @@ class ModelCaller:
         self.asked += 1
         request = caller_request(facts, said, next_line)
         parts: list[str] = []
+        stop: str | None = None
         try:
             async with aclosing(self.llm.stream(request)) as events:
                 async for event in events:
@@ -235,11 +249,12 @@ class ModelCaller:
                         parts.append(event.text)
                     else:
                         self.cost += model_cost(event.model, event.usage) or 0.0
+                        stop = event.stop_reason
         except LLMError as exc:
             self.failures.append(str(exc))
             return None  # the fixed line, then
         try:
-            return read_answer("".join(parts))
+            return read_answer("".join(parts), cut_off=stop == "max_tokens")
         except NoAnswer as exc:
             self.failures.append(str(exc))
             return None
