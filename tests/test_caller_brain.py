@@ -137,11 +137,21 @@ def test_the_instructions_ask_for_the_tag_and_an_answer_after_the_script_ends() 
 
 def test_the_model_is_given_the_facts_the_call_and_the_next_line() -> None:
     prompt = caller_prompt(FACTS, SAID, "Yes please.")
-    assert "Name: Zoe Pedal, the surname spelled P-E-D-A-L" in prompt
+    assert "Name: Zoe Pedal, the first name spelled Z-O-E, the surname spelled P-E-D-A-L" in prompt
     assert "Prefers: a message" in prompt
     assert "Receptionist: How do you spell your surname?" in prompt
     assert prompt.endswith("<next_scripted_line>Yes please.</next_scripted_line>")
     assert "(none: the script has ended)" in caller_prompt(FACTS, SAID, None)
+
+
+def test_the_facts_spell_the_first_name_so_a_misspelled_one_can_be_corrected() -> None:
+    # 12 December: "Anna, A-N-N-A" for Ana went by, with only the surname spelled in the facts.
+    facts = CallerFacts(wants="a brake bleed", name="Ana Rotor", spelling="R-O-T-O-R")
+    assert facts.text().startswith(
+        "Name: Ana Rotor, the first name spelled A-N-A, the surname spelled R-O-T-O-R"
+    )
+    assert "Anna for Ana, or A-N-N-A, is wrong" in CALLER_INSTRUCTIONS
+    assert CallerFacts(wants="x", name="Ana").text().startswith("Name: Ana\n")
 
 
 def test_it_is_asked_only_after_a_question_and_adds_at_most_the_limit() -> None:

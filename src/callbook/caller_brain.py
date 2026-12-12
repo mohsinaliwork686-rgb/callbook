@@ -56,7 +56,8 @@ don't have, say you don't know.
 - You may say yes or no, spell the surname or the first name letter by letter, repeat the phone \
 number or the booking reference, correct anything the receptionist got wrong (a misheard name, \
 spelling, number, day or time), and choose between a message and being put through as the facts \
-say.
+say. Check every name and spelling the receptionist says against the facts, the first name as \
+well as the surname: Anna for Ana, or A-N-N-A, is wrong and needs correcting.
 - When no scripted line is left, still answer a real question in the caller's words: say whether \
 a read-back is right, give or confirm a spelling, choose between what is offered. Write \
 <say>NEXT</say>, and the caller hangs up, only when the receptionist asks whether there's \
@@ -91,8 +92,10 @@ class CallerFacts:
         """One fact a line, as the model playing the caller is given them."""
         lines = []
         if self.name:
-            spelled = f", the surname spelled {self.spelling}" if self.spelling else ""
-            lines.append(f"Name: {self.name}{spelled}")
+            spelled = [f"the first name spelled {first}" for first in self._first_spelled()]
+            if self.spelling:
+                spelled.append(f"the surname spelled {self.spelling}")
+            lines.append(", ".join([f"Name: {self.name}", *spelled]))
         if self.phone:
             lines.append(f"Phone number: {self.phone}")
         if self.reference:
@@ -104,6 +107,16 @@ class CallerFacts:
             lines.append(f"Prefers: {self.prefers}")
         lines += [f"Also: {item}" for item in self.other]
         return "\n".join(lines)
+
+    def _first_spelled(self) -> list[str]:
+        """The first name letter by letter, as it is in the name, when there is a surname too.
+        On 12 December the receptionist spelled Ana as "Anna, A-N-N-A", and the caller's model,
+        given only the surname's spelling, let it pass; the booking was then under the wrong
+        name."""
+        words = (self.name or "").split()
+        if len(words) < 2:
+            return []
+        return ["-".join(ch.upper() for ch in word if ch.isalpha()) for word in words[:1]]
 
 
 def parse_facts(data: dict[str, Any]) -> CallerFacts:
