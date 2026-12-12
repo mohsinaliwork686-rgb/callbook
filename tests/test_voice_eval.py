@@ -319,8 +319,10 @@ def test_the_callers_model_answers_by_voice_and_its_line_is_recorded(
     model = call["caller_model"]
     assert model["asked"] == len(caller.bodies) == 2 and model["lines_added"] == 1
     assert model["speech_characters"] == len("P-E-D-A-L.") and model["speech_cost_usd"] > 0
-    # The receptionist heard the spelling as a turn of its own, and booked under it.
+    # The receptionist heard the spelling as a turn of its own, and booked under it. A turn that
+    # ends in a letter waits for UtteranceEnd, in case more letters follow.
     assert [t["heard"] for t in call["turns"]] == [first, "P-E-D-A-L.", last]
+    assert [t["by"] for t in call["turns"]] == ["speech_final", "utterance_end", "speech_final"]
     assert "<caller_facts>" in caller.bodies[0]["messages"][0]["content"]
     assert len(claude.bodies) == 4  # the caller's model went through its own client
     assert "Aura spoke them at run time, 10 characters" in out

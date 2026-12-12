@@ -11,6 +11,13 @@ finished when a result has `speech_final: true` (a pause of `endpointing` millis
 `UtteranceEnd` message arrives and no `speech_final` has ended the turn, finish on it with what
 was collected (it still fires when background noise stops `speech_final`).
 
+One exception: a turn whose words so far end in a letter said on its own ("the surname is C A")
+waits for `UtteranceEnd`, the longer quiet, rather than ending at `speech_final`. Someone
+spelling a name pauses between letters, and a pause of `endpointing` (300 ms) in the middle of a
+surname isn't the end of what they're saying: the receptionist would answer "C A" and the rest
+of the letters would talk over the reply. The wait costs at most the difference between the two
+settings, and only on turns that end in a letter.
+
 `DeepgramListener` is the live client: audio goes out as binary frames, results come back as
 JSON, a `KeepAlive` goes out when no audio has for a few seconds (Deepgram closes an idle stream
 after about 12), and `CloseStream` at the end asks for the last results before the socket closes.
@@ -23,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 import time as timer
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -37,6 +45,7 @@ DEEPGRAM_LISTEN = "wss://api.deepgram.com/v1/listen"
 KEEP_ALIVE = {"type": "KeepAlive"}  # send every 3 to 5 s of silence; the socket closes after ~12 s
 FINALIZE = {"type": "Finalize"}
 CLOSE_STREAM = {"type": "CloseStream"}
+_WORD = re.compile(r"[A-Za-z]+")
 
 
 @dataclass(frozen=True)
@@ -124,20 +133,28 @@ def auth_header(api_key: str) -> dict[str, str]:
     return {"Authorization": f"Token {api_key}"}
 
 
+def ends_in_a_letter(text: str) -> bool:
+    """Whether the words end with a letter said on its own, as in spelling: "is c a", "S-P-O"."""
+    words = _WORD.findall(text)
+    return bool(words) and len(words[-1]) == 1
+
+
 @dataclass
 class TurnDetector:
     """Deepgram's streaming messages in, listen events out. One instance per call."""
 
     finals: list[str] = field(default_factory=list)
     last_word_end: float | None = None
+    held: bool = False  # a speech_final came, but the words end in a letter: wait for more
 
     def feed(self, message: dict[str, Any]) -> list[ListenEvent]:
         kind = message.get("type")
         if kind == "Results":
             return self._results(message)
         if kind == "UtteranceEnd":
-            # last_word_end of -1 means Deepgram had already finalised; nothing new to end.
-            if self.finals and message.get("last_word_end", 0) != -1:
+            # last_word_end of -1 means Deepgram had already finalised; nothing new to end,
+            # unless a turn is waiting for this message.
+            if self.finals and (self.held or message.get("last_word_end", 0) != -1):
                 return [self._finish("utterance_end")]
             return []
         if kind == "SpeechStarted":
@@ -160,12 +177,16 @@ class TurnDetector:
             if final:
                 self.finals.append(text)
         if message.get("speech_final") and self.finals:
-            events.append(self._finish("speech_final"))
+            if ends_in_a_letter(self.finals[-1]):
+                self.held = True  # spelling: the turn ends at UtteranceEnd
+            else:
+                events.append(self._finish("speech_final"))
         return events
 
     def _finish(self, by: str) -> CallerFinished:
         finished = CallerFinished(" ".join(self.finals), self.last_word_end, by)
         self.finals = []
+        self.held = False
         return finished
 
 

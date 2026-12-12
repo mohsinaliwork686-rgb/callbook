@@ -25,6 +25,7 @@ from callbook.listen import (
     TurnDetector,
     Words,
     auth_header,
+    ends_in_a_letter,
     listen_url,
     read_recording,
     write_recording,
@@ -139,6 +140,51 @@ def test_silence_and_interim_guesses_alone_never_end_a_turn() -> None:
     assert finished(events) == []
     # The guess's confidence comes with it, for the session to tell a stray word from speech.
     assert [e for e in events if isinstance(e, Words)] == [Words("um", False, 0.41)]
+
+
+def test_a_spelled_surname_is_one_turn_though_the_caller_pauses_between_letters() -> None:
+    # A pause of endpointing's 300 ms after "C A" is a speech_final. On 12 December the
+    # receptionist answered a fragment like that ("Please go on spelling your surname, starting
+    # from C A"); a turn that ends in a letter now waits for UtteranceEnd.
+    events = feed_all(
+        [
+            results("Yes, that's right. The surname is c a", final=True, start=0.0, end=2.4),
+            results("", final=True, speech_final=True, start=2.4, end=2.8),
+            results("s s e", final=True, speech_final=True, start=3.0, end=3.9),
+            results("t t e.", final=True, speech_final=True, start=4.2, end=5.0),
+            utterance_end(5.0),
+            utterance_end(5.0),  # Deepgram can send another; the turn ends once
+        ]
+    )
+    [turn] = finished(events)
+    assert turn.text == "Yes, that's right. The surname is c a s s e t t e."
+    assert turn.by == "utterance_end" and turn.last_word_end == pytest.approx(5.0)
+
+
+def test_a_spelling_followed_by_words_ends_at_speech_final_as_usual() -> None:
+    events = feed_all(
+        [
+            results("It's S-P-O-K-E", final=True, speech_final=True, end=1.6),
+            results("Priya Spoke.", final=True, speech_final=True, start=1.9, end=2.6),
+            results("Thanks.", final=True, speech_final=True, start=6.0, end=6.4),
+        ]
+    )
+    assert [(t.text, t.by) for t in finished(events)] == [
+        ("It's S-P-O-K-E Priya Spoke.", "speech_final"),
+        ("Thanks.", "speech_final"),
+    ]
+
+
+def test_a_held_turn_ends_at_utterance_end_even_one_already_finalised() -> None:
+    events = feed_all([results("double T", final=True, speech_final=True), utterance_end(-1)])
+    assert [(t.text, t.by) for t in finished(events)] == [("double T", "utterance_end")]
+
+
+def test_what_counts_as_ending_in_a_letter() -> None:
+    for spelled in ("the surname is c a", "S-P-O", "C, A, double S", "Yes, I.", "It's C"):
+        assert ends_in_a_letter(spelled), spelled
+    for said in ("Spoke.", "07700 900201.", "Yes please.", "", "QB-10001"):
+        assert not ends_in_a_letter(said), said
 
 
 def test_turns_follow_one_another() -> None:

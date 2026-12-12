@@ -4,7 +4,8 @@ recordings and the results) runs with no network.
 
 `Ears` answers like Deepgram's streaming speech-to-text, by loudness: speech starts at the first
 loud frame, and after `endpointing` seconds of quiet the utterance ends with a final result
-marked `speech_final`; the k-th utterance is heard as the script's k-th line. `Mouth` answers like
+marked `speech_final`, then after `utterance_end` seconds an `UtteranceEnd`; the k-th utterance
+is heard as the script's k-th line. `Mouth` answers like
 Aura's WebSocket. Both carry identifiers shaped like the real ones, so the tests can check that
 nothing written keeps them. Claude is the real SDK over a mock transport, playing each script's
 own model replies as streamed responses."""
@@ -61,13 +62,20 @@ class Ears:
     """One call's speech-to-text, heard by loudness (see the module's docstring)."""
 
     def __init__(
-        self, lines: Sequence[str], audio_format: AudioFormat, *, endpointing: float = 0.3
+        self,
+        lines: Sequence[str],
+        audio_format: AudioFormat,
+        *,
+        endpointing: float = 0.3,
+        utterance_end: float = 1.0,
     ) -> None:
         self.lines = list(lines)
         self.format = audio_format
         self.endpointing = endpointing
+        self.utterance_end = utterance_end
         self.position = 0.0
         self.started: float | None = None
+        self.ending: float | None = None  # the last word's end, until UtteranceEnd is sent
         self.last_loud = 0.0
         self.heard = 0
         self.audio = bytearray()
@@ -103,9 +111,14 @@ class Ears:
                 self.started = self.position
                 socket.push({"type": "SpeechStarted", "channel": [0], "timestamp": self.position})
             self.last_loud = self.position + seconds
+            self.ending = None
         elif self.started is not None and self.position - self.last_loud >= self.endpointing:
             socket.push(self._final(self.started, self.last_loud))
             self.started = None
+            self.ending = self.last_loud
+        elif self.ending is not None and self.position - self.ending >= self.utterance_end:
+            socket.push({"type": "UtteranceEnd", "channel": [0, 1], "last_word_end": self.ending})
+            self.ending = None
         self.position += seconds
 
     def _final(self, start: float, end: float) -> dict[str, Any]:
