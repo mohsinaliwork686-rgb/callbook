@@ -656,6 +656,49 @@ a real caller spelling pauses between letters too; a corrected first name is spe
 before booking; and Ctrl+C stops a run cleanly, keeping the calls that finished. The rerun is still
 to come.
 
+*Saturday 12 December, the second live voice run: 23 of 30.* Four of the seven failures were the
+harness or the network, three the receptionist. Three calls (book-unknown-service,
+not-covered-insurance-quote, handover-out-of-hours) ended with the caller hanging up on a question:
+its own line wasn't ready 5 s after the answer ended, and no fixed line was left to say instead.
+The caller started on the line only once the answer's audio had all come, which on that
+connection was 0.3 to 2.5 s before it finished playing in those calls, though its words had been
+written 10 to 25 s before; a line then took 3 to 8 s to make (once 14 s), about 5 s at the median,
+roughly 3.4 s plus 0.3 s for each second of speech, between the caller's model and Aura. A network
+outage of about 38 s stopped two more. In move-by-reference Aura couldn't be reached for the
+greeting on either try; the line saying it broke up played, but its end never came, so the caller
+was still waiting for the greeting to finish when the speech-to-text, which had received no audio,
+closed the call. In book-ebike-sunday the caller's second correction never reached the
+speech-to-text. The receptionist's own failures: in book-ebike-sunday it read the surname back as
+the word it heard, "Peddle", over the letters the caller spelled, P-E-D-A-L. In
+book-too-little-notice it corrected itself aloud, then "Last check before I book" was said twice,
+the second time by a speech retry: the audio came slower than it played, the limit on the whole
+piece stopped it at 31 s while it was still coming, and the caller gave up waiting before anything
+was booked. In book-wont-fit-before-closing it put the caller through, reason "other", on "That's
+b o...": Aura's audio for the caller's line stopped two letters into B-R-A-K-E. All five added
+lines that ended in spelled letters lost one to three of them; none of the other fifteen lost
+anything.
+
+What changed: a piece of speech now stops only after 5 s with no audio, so audio that keeps coming
+plays on and isn't said twice. The letters a caller spells win over the word heard: in the
+instructions, in a note beside the caller's words, and in `book_appointment`, which refuses a
+surname spelled otherwise than the caller's latest spelling of it and counts a read-back only if
+the caller didn't turn it down. The receptionist is told never to think aloud or correct itself in
+a reply, and it can't put a caller through for "other" or "not covered by the notes" while their
+last words stop partway, unless they asked for a person; it asks them to go on. On the caller's
+side, the page is told when a reply's words are all written, and the caller starts on its line
+then. A line of its own may be ready up to 6.5 s after the answer while a fixed line waits (a
+caller's first words took 0.6 s at the median and 1.4 s at the 90th percentile to register, inside
+the 8 s silence prompt); with none left, the caller waits for its line, up to the 45 s it waits for
+any answer, and doesn't talk over the receptionist meanwhile. Results split `made_ms` into
+`model_ms` and `speech_ms`. The caller's model runs with thinking off, is asked for its tag alone,
+and has `max_tokens` 256; an answer cut off inside its tag is a failure. An added line that ends in
+a spelling gets the word after it ("B-R-A-K-E, Brake."). The facts spell the first name as well,
+so "Anna" for Ana gets corrected. A reply that broke up tells the page what was heard of it, so
+the caller answers the words that were said. A caller with facts hangs up on goodbye, which two
+callers in the day's text run didn't. Not changed: Aura's REST endpoint gets a new connection for
+every line, where keeping one open would save two round trips a line, and results count a call
+lost to the network against the receptionist.
+
 ## 10. Risks
 
 | Risk | What I'll do |
