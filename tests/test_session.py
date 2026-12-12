@@ -168,6 +168,13 @@ def test_speech_starts_while_the_model_is_still_writing(
     assert first_audio < last_text  # "Sure." was spoken before the rest was written
     marks = [name for kind, name in log if kind == "mark"]
     assert marks[2:] == ["2.0", "2.1", "2.end"]
+    # The page is told when the reply's words are all written, before all its audio has gone.
+    assert call.playback.events("written") == [
+        {"type": "written", "reply": 1},
+        {"type": "written", "reply": 2},
+    ]
+    written = log.index(("event", {"type": "written", "reply": 2}))
+    assert last_text < written < log.index(("mark", "2.end"))
 
 
 def test_sentences_already_waiting_are_spoken_together(

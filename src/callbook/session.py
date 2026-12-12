@@ -303,7 +303,9 @@ class CallSession:
 
     async def _say_fixed(self, text: str) -> None:
         """A line that needs no model: the greeting, or a prompt after silence."""
-        await self.transport.send_event({"type": "agent", "reply": self.replies + 1, "text": text})
+        number = self.replies + 1
+        await self.transport.send_event({"type": "agent", "reply": number, "text": text})
+        await self._written(number)
         self._play_reply(self._next_reply(None, fixed=text), self._lines([text]))
 
     async def _lines(self, sentences: list[str]) -> AsyncGenerator[str, None]:
@@ -344,6 +346,7 @@ class CallSession:
                     # case a barge-in stops this before the words are spoken.
                     reply.handover = event.handover
                     reply.complete = not event.failed
+                    await self._written(reply.number)
                     rest = splitter.flush()
                     if rest:
                         reply.sentences.append(rest)
@@ -605,8 +608,14 @@ class CallSession:
         await self.transport.send_event(
             {"type": "agent", "reply": again.number, "text": " ".join(rest)}
         )
+        await self._written(again.number)
         await self._resumed(again)
         self._play_reply(again, self._lines(rest))
+
+    async def _written(self, number: int) -> None:
+        """Tell the page a reply's words are all written, well before its audio has all come
+        and played: a listener can start on an answer (the scripted caller does)."""
+        await self.transport.send_event({"type": "written", "reply": number})
 
     async def _resumed(self, reply: Reply) -> None:
         """Tell the page this reply answers the caller's last words, as one after a turn does."""
