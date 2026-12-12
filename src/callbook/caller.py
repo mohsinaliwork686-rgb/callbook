@@ -18,12 +18,15 @@ When an answer asks something, the caller's model (caller_brain.py) may say a li
 first, from the script's facts: it is spoken by Aura's REST voice there and then, in the caller's
 voice, and goes down the line like any other. The words of each reply come from the page events,
 as the demo page shows them. The caller starts on their line as soon as the answer's words are
-all known (its end mark has gone down the line), while the answer is still playing, as a person
-thinks while they listen; and it must be ready within `OWN_LINE_SECONDS` of the answer ending, or
-the fixed line goes instead and the report says so. On the first live voice run of 12 December
-the model and Aura, asked only once the answer had played, took 2 to 13 seconds a line on a slow
-connection, and once 24: all six of the receptionist's "are you still there?" prompts were the
-caller still making a line, and one call ended for silence with the line not yet said.
+all written (the page is told), while the answer is still being spoken, as a person thinks while
+they listen; if it isn't ready within `OWN_LINE_SECONDS` of the answer ending, the fixed line
+goes instead and the report says so. With no fixed line left, the caller waits for their own
+line however long it takes, as a person asked a question would, rather than hang up on it. On the
+first live voice run of 12 December the model and Aura, asked only once the answer had played,
+took 2 to 13 seconds a line on a slow connection, and once 24. On the second, the caller started
+once the answer's audio had all come, but on a slow connection that was often under a second
+before it finished playing, though its words had been written 10 to 25 seconds before: three
+calls ended with the caller hanging up on a question while its line was still being made.
 
 Two times come out for every line, both on the same clock: when the caller's last word went down
 the line (where the line's speech ends, found in its audio) and when the next reply's first audio
@@ -37,6 +40,7 @@ import contextlib
 import time as timer
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 from callbook.audio import AudioFormat, silence
@@ -53,9 +57,11 @@ Synthesize = Callable[[str], Awaitable[tuple[bytes, float | None]]]
 WORDS_PER_SECOND = 2.5  # how fast Aura speaks a reply, to know when a caller who cuts in does
 ANSWER_PAUSE = 0.6  # seconds a caller takes to start answering once the receptionist stops
 WAIT_LIMIT = 45.0  # seconds a caller waits for an answer before giving up and hanging up
-# Seconds after an answer ends that a line of the caller's own may still take to be ready: well
-# inside the receptionist's 8 s silence prompt, with the answer pause on top.
-OWN_LINE_SECONDS = 5.0
+# Seconds after an answer ends that a line of the caller's own may still take to be ready while a
+# fixed line is waiting. Inside the receptionist's 8 s silence prompt: on 12 December the caller's
+# first words reached the speech-to-text and came back as a sound 0.6 s after they started at the
+# median and 1.4 s at the 90th percentile.
+OWN_LINE_SECONDS = 6.5
 
 
 class Line:
@@ -76,6 +82,7 @@ class Line:
         self.first_audio: dict[int, float] = {}  # reply number: when its first audio came
         self.played: dict[int, float] = {}  # reply number: when it finished playing
         self.sent: dict[int, float] = {}  # reply number: when all of it had gone down the line
+        self.written: dict[int, float] = {}  # reply number: when its words were all written
         self.turn_replies: set[int] = set()  # replies to the caller's words, not fixed lines
         self.reply_text: dict[int, str] = {}  # reply number: its words, from the page events
         self.audio_bytes = 0
@@ -118,6 +125,9 @@ class Line:
         elif event.get("type") == "resumed":
             # A reply carried on after a barge-in that led nowhere: it answers the caller too.
             self.turn_replies.add(int(event["reply"]))
+        elif event.get("type") == "written":
+            self.written.setdefault(int(event["reply"]), self.monotonic())
+            self._changed.set()
         elif event.get("type") == "agent":
             number = int(event.get("reply", 0))
             self._reply = max(self._reply, number)
@@ -146,6 +156,16 @@ class Line:
         """The first reply numbered above `reply` that has gone down the line in full."""
         later = [n for n in self.sent if n > reply]
         return min(later) if later else None
+
+    def known_after(self, reply: int) -> int | None:
+        """The first reply numbered above `reply` whose words are all known: written, or gone
+        down the line in full."""
+        later = [n for n in (*self.written, *self.sent) if n > reply]
+        return min(later) if later else None
+
+    def playing(self, reply: int) -> bool:
+        """Whether a reply numbered `reply` or above has started playing and not finished."""
+        return any(n >= reply and n not in self.played for n in self.first_audio)
 
     def audio_after(self, reply: int, *, answers_only: bool = False) -> int | None:
         """The first reply numbered above `reply` whose audio has started. With `answers_only`,
@@ -209,8 +229,12 @@ class SaidLine:
     finished_at: float | None = None  # when its last word went down the line
     answered_at: float | None = None  # when the next reply's first audio came back
     cut_in: bool = False  # said over the receptionist
-    made_ms: float | None = None  # a generated line: from the answer's words to its audio
-    late_ms: float | None = None  # and from the end of the answer to its audio (0: before)
+    # A generated line: from the answer's words being written to its audio, in two parts (the
+    # caller's model, then Aura), and from the end of the answer to its audio (0: before it).
+    made_ms: float | None = None
+    model_ms: float | None = None
+    speech_ms: float | None = None
+    late_ms: float | None = None
 
     @property
     def wait_ms(self) -> float | None:
@@ -220,13 +244,26 @@ class SaidLine:
 
 
 @dataclass
+class Made:
+    """A line of the caller's own, ready: its words, audio, where its speech ends, and when the
+    model had answered and when Aura had spoken it."""
+
+    text: str
+    audio: bytes
+    ends: float | None
+    answered: float
+    ready: float
+
+
+@dataclass
 class OwnLine:
     """A line of the caller's own, being made for one answer: the caller's model, then Aura."""
 
     reply: int  # the answer it is for
+    heard: str  # the answer's words as they were when it started
     started: float
-    # Its words, audio, where its speech ends, and when it was ready; None for the fixed line.
-    task: asyncio.Task[tuple[str, bytes, float | None, float] | None]
+    task: asyncio.Task[Made | None]  # None for the fixed line
+    stage: str = "the caller's model"  # where it is: the caller's model, then Aura
 
 
 @dataclass
@@ -277,6 +314,7 @@ class VoiceCaller:
         self._queue = bytearray()
         self._queued: list[SaidLine] = []
         self._sent = 0
+        self._answer_ended: float | None = None  # when the last answer finished playing
 
     async def run(self) -> CallerReport:
         sending = asyncio.create_task(self._microphone())
@@ -307,7 +345,7 @@ class VoiceCaller:
                 self._heard_reply(before)
                 continue
             if not cut_in:
-                await self._sleep(self.pause)
+                await self._pause()
             audio, ends = self.audio[number]
             said = self._say(number, turn.caller, audio, ends, cut_in=cut_in)
             if not await self._spoken(said):
@@ -338,20 +376,20 @@ class VoiceCaller:
         self, said: SaidLine, next_line: str | None, *, think: bool
     ) -> tuple[bool, OwnLine | None]:
         """Wait for the answer to `said` to play to the end. With `think`, and a caller's model,
-        start on a line of the caller's own as soon as the answer's words are all known. Returns
-        whether the call goes on, and that line, being made."""
+        start on a line of the caller's own as soon as the answer's words are all known, while
+        it is still being spoken. Returns whether the call goes on, and that line, being made."""
         replies = said.replies_before
         own: OwnLine | None = None
         if think and self.follow is not None:
             known = await self._wait(
                 lambda: (
-                    self.line.sent_after(replies) is not None
+                    self.line.known_after(replies) is not None
                     or self.line.played_after(replies) is not None
                 )
             )
             if not known:
                 return False, None
-            number = self.line.sent_after(replies)
+            number = self.line.known_after(replies)
             if number is not None:
                 text = self.line.reply_text.get(number, "").strip()
                 own = self._own_line([*self.heard, ("receptionist", text)], text, next_line, number)
@@ -360,8 +398,9 @@ class VoiceCaller:
             return False, None
         reply = self._heard_reply(replies)
         played = self.line.played_after(replies)
-        if own is not None and own.reply != played:
-            # Not the answer that played to the end (it was cut off): think again about this one.
+        if own is not None and (own.reply != played or own.heard != reply):
+            # Not the answer that played to the end (it was cut off), or not the words it ended
+            # up with (the line broke up): think again about this one.
             self._drop(own)
             own = None
         if think and own is None and self.follow is not None and played is not None:
@@ -369,16 +408,19 @@ class VoiceCaller:
         return True, own
 
     def _own_line(self, heard: Said, reply: str, next_line: str | None, number: int) -> OwnLine:
-        async def make() -> tuple[str, bytes, float | None, float] | None:
+        async def make() -> Made | None:
             assert self.follow is not None and self.synthesize is not None
             extra = await self.follow.answer(heard, reply, next_line)
             if extra is None:
                 return None
+            answered = self.line.monotonic()
+            own.stage = "Aura"
             extra = word_after_spelling(extra)  # Aura cuts a line off at a final spelling
             audio, ends = await self.synthesize(extra)
-            return extra, audio, ends, self.line.monotonic()
+            return Made(extra, audio, ends, answered, self.line.monotonic())
 
-        return OwnLine(number, self.line.monotonic(), asyncio.create_task(make()))
+        own = OwnLine(number, reply, self.line.monotonic(), asyncio.create_task(make()))
+        return own
 
     def _drop(self, own: OwnLine | None) -> None:
         if own is None:
@@ -394,20 +436,13 @@ class VoiceCaller:
         current: OwnLine | None = own
         while current is not None and not self.ended.is_set():
             answered = self.line.played.get(current.reply, self.line.monotonic())
-            ended = asyncio.ensure_future(self.ended.wait())
-            await asyncio.wait(
-                {current.task, ended},
-                timeout=self.own_line_seconds,
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            ended.cancel()
+            if not await self._made(current, answered, waiting=next_line is not None):
+                return False
             if not current.task.done():
                 self._drop(current)
-                if self.ended.is_set():
-                    return False
                 self.report.problems.append(
                     f"a line of the caller's own wasn't ready {self.own_line_seconds:g} s after "
-                    "the answer ended; the fixed line went instead"
+                    f"the answer ended (still at {current.stage}); the fixed line went instead"
                 )
                 return True
             try:
@@ -424,11 +459,22 @@ class VoiceCaller:
                 return True
             if self.ended.is_set():
                 return False  # ready only once the call was over: never said
-            extra, audio, ends, ready = made
-            await self._sleep(self.pause)
-            said = self._say(None, extra, audio, ends, cut_in=False)
-            said.made_ms = round((ready - current.started) * 1000, 1)
-            said.late_ms = round(max(0.0, ready - answered) * 1000, 1)
+            late = max(0.0, made.ready - answered)
+            if next_line is None and late > self.own_line_seconds:
+                self.report.problems.append(
+                    f"a line of the caller's own was ready only {late:.1f} s after the answer "
+                    "ended; with no fixed line left, the caller waited for it"
+                )
+            # Not over anything the receptionist says meanwhile, such as asking if they're there.
+            quiet = await self._wait(partial(self._quiet, current.reply))
+            if not quiet or self.ended.is_set():
+                return False
+            await self._pause()
+            said = self._say(None, made.text, made.audio, made.ends, cut_in=False)
+            said.made_ms = round((made.ready - current.started) * 1000, 1)
+            said.model_ms = round((made.answered - current.started) * 1000, 1)
+            said.speech_ms = round((made.ready - made.answered) * 1000, 1)
+            said.late_ms = round(late * 1000, 1)
             if not await self._spoken(said):
                 return False
             heard, current = await self._hear_answer(said, next_line, think=True)
@@ -437,6 +483,37 @@ class VoiceCaller:
         if current is not None:
             self._drop(current)
         return not self.ended.is_set()
+
+    async def _made(self, own: OwnLine, answered: float, *, waiting: bool) -> bool:
+        """Wait for a line of the caller's own to be ready: until `own_line_seconds` after the
+        answer ended while a fixed line is `waiting`, else as long as the caller waits for any
+        answer, since a person asked something doesn't hang up while they think. False if the
+        call ended meanwhile, or the caller gave up on it."""
+        limit = self.own_line_seconds if waiting else self.wait_limit
+        left = answered + limit - self.line.monotonic()
+        ended = asyncio.ensure_future(self.ended.wait())
+        try:
+            await asyncio.wait(
+                {own.task, ended}, timeout=max(0.0, left), return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            ended.cancel()
+        if self.ended.is_set():
+            self._drop(own)
+            return False
+        if not own.task.done() and not waiting:
+            self._drop(own)
+            self.report.problems.append(
+                f"a line of the caller's own wasn't ready {limit:g} s after the answer ended "
+                f"(still at {own.stage}), with no fixed line left: the caller gave up"
+            )
+            self.report.gave_up = True
+            self.session.hang_up()
+            return False
+        return True
+
+    def _quiet(self, reply: int) -> bool:
+        return not self.line.playing(reply)
 
     def _heard_reply(self, replies: int) -> str:
         """The words of the reply that answered, as the caller heard them."""
@@ -471,6 +548,8 @@ class VoiceCaller:
         doesn't count."""
         ok = await self._wait(lambda: self.line.played_after(replies) is not None)
         reply = self.line.played_after(replies)
+        if reply is not None:
+            self._answer_ended = self.line.played[reply]
         if said is not None and reply is not None and reply in self.line.turn_replies:
             said.answered_at = self.line.first_audio.get(reply)
         return ok
@@ -557,6 +636,13 @@ class VoiceCaller:
 
     async def _sleep(self, seconds: float) -> None:
         await asyncio.sleep(seconds / self.speed)
+
+    async def _pause(self) -> None:
+        """The pause before the caller answers: what is left of it since the answer ended, as a
+        caller who took a while to think has paused already."""
+        ended = self._answer_ended
+        since = 0.0 if ended is None else self.line.monotonic() - ended
+        await asyncio.sleep(max(0.0, self.pause / self.speed - since))
 
     async def _sleep_until(self, at: float) -> None:
         wait = at - self.line.monotonic()

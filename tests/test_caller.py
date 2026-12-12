@@ -11,7 +11,7 @@ from typing import cast
 
 from callbook.audio import BROWSER
 from callbook.business import Business
-from callbook.caller import Line, SaidLine, VoiceCaller
+from callbook.caller import Line, Made, SaidLine, VoiceCaller
 from callbook.caller_brain import CallerFacts, FollowUps, Said
 from callbook.scripts import load_scripts
 from callbook.session import CallSession
@@ -232,8 +232,8 @@ def test_a_line_not_ready_in_time_gives_way_to_the_fixed_line(business: Business
     assert follow_up(caller) is True
     assert time.perf_counter() - started < 0.5  # not waited for
     assert caller.report.problems == [
-        "a line of the caller's own wasn't ready 0.1 s after the answer ended; the fixed line "
-        "went instead"
+        "a line of the caller's own wasn't ready 0.1 s after the answer ended (still at the "
+        "caller's model); the fixed line went instead"
     ]
     assert caller.report.lines == [] and not caller.ended.is_set()
 
@@ -252,30 +252,139 @@ def test_a_line_ready_only_after_the_call_ended_is_never_said(business: Business
     assert caller.report.lines == [] and caller.report.problems == []
 
 
-def test_the_caller_starts_on_their_line_while_the_answer_is_still_playing(
+def test_the_caller_starts_on_their_line_once_the_answers_words_are_written(
     business: Business,
 ) -> None:
+    # 12 December, second run: started only once the answer's audio had all come, on a slow
+    # connection under a second before it finished playing, though its words were written 10 to
+    # 25 seconds before.
     caller, session, brain = slow_caller(business, 0.05)
     said = SaidLine(turn=1, at_bytes=0, size=640, speech_ends=None)
     said.replies_before = 1
 
-    async def go() -> tuple[bool, float]:
+    async def speak_it() -> None:
+        await asyncio.sleep(0.1)  # the audio comes well after the words
+        await caller.line.send_audio(bytes(BROWSER.bytes_per_second * 3))  # 0.3 s at 10x speed
+        await caller.line.send_mark("2.end")
+
+    async def go() -> tuple[bool, Made]:
         line = caller.line
         await line.send_event({"type": "turn", "text": "A basic service, please."})
         await line.send_event({"type": "agent", "reply": 2, "text": "How do you spell it?"})
-        await line.send_audio(bytes(BROWSER.bytes_per_second * 3))  # 0.3 s at ten times speed
-        await line.send_mark("2.end")
+        await line.send_event({"type": "written", "reply": 2})
+        speaking = asyncio.create_task(speak_it())
         heard, own = await caller._hear_answer(said, "Yes please.", think=True)
+        await speaking
         assert own is not None and own.reply == 2
         made = await own.task
-        assert made is not None and made[0] == "P-E-D-A-L, Pedal."
-        return heard, made[3]
+        assert made is not None
+        return heard, made
 
-    heard, ready = asyncio.run(go())
+    heard, made = asyncio.run(go())
     assert heard and caller.heard == [("receptionist", "How do you spell it?")]
-    # Asked as soon as the answer's words were all known, and ready before it finished playing.
-    assert brain.asked_at[0] < ready < caller.line.played[2]
-    assert caller.line.sent[2] < caller.line.played[2]
+    assert made.text == "P-E-D-A-L, Pedal."
+    # Asked as soon as the words were written, before the audio had all come, and ready before
+    # the answer finished playing.
+    line = caller.line
+    assert line.written[2] <= brain.asked_at[0] < line.sent[2]
+    assert made.answered <= made.ready < line.played[2]
+
+
+def own_line_with_no_fixed_line_left(
+    caller: VoiceCaller, session: Session, *, prompt: bool = False
+) -> tuple[bool, float | None]:
+    """The last answer has just played and asked something; the caller's model is slow. With
+    `prompt`, the receptionist asks if anyone's there while the line is being made. Returns what
+    `_follow_up` did and when the caller's line was queued."""
+    line = caller.line
+    queued: list[float] = []
+
+    async def receptionist_asks() -> None:
+        await asyncio.sleep(0.05)
+        session.replies = 3
+        await line.send_event({"type": "agent", "reply": 3, "text": "Are you still there?"})
+        await line.send_audio(bytes(BROWSER.bytes_per_second * 3))  # 0.3 s at 10x speed
+        await line.send_mark("3.end")
+
+    async def end_once_said() -> None:
+        while not caller.report.lines or caller.report.lines[0].finished_at is None:
+            await asyncio.sleep(0.005)
+        queued.append(time.perf_counter())
+        caller.ended.set()
+        line.poke()
+
+    async def go() -> bool:
+        microphone = asyncio.create_task(caller._microphone())
+        line.played[2] = time.perf_counter()
+        caller._answer_ended = line.played[2]
+        own = caller._own_line([], "How do you spell it?", None, 2)
+        others = [asyncio.create_task(end_once_said())]
+        if prompt:
+            others.append(asyncio.create_task(receptionist_asks()))
+        try:
+            return await caller._follow_up(own, None)
+        finally:
+            for task in [microphone, *others]:
+                task.cancel()
+            await asyncio.gather(microphone, *others, return_exceptions=True)
+
+    went_on = asyncio.run(go())
+    return went_on, queued[0] if queued else None
+
+
+def test_with_no_fixed_line_left_the_caller_waits_for_their_own_line(
+    business: Business,
+) -> None:
+    # 12 December, second run: three calls ended with the caller hanging up on a question while
+    # their line was still being made, as no fixed line was left to say instead.
+    caller, session, brain = slow_caller(business, 0.2, own_line_seconds=0.05)
+    caller.pause = 0.1
+    went_on, said_at = own_line_with_no_fixed_line_left(caller, session, prompt=True)
+    assert went_on is False and said_at is not None  # said, then the call ended
+    [said] = caller.report.lines
+    assert said.generated and said.text == "P-E-D-A-L, Pedal."
+    assert said.late_ms is not None and said.late_ms >= 150
+    assert said.model_ms is not None and said.model_ms >= 150
+    assert said.speech_ms is not None and said.made_ms is not None
+    assert [p.split(" s after")[0] for p in caller.report.problems] == [
+        "a line of the caller's own was ready only 0.2"
+    ]
+    assert caller.report.problems[0].endswith("with no fixed line left, the caller waited for it")
+    # Not over the receptionist asking if they were there, and with no pause on top.
+    assert said_at >= caller.line.played[3]
+    assert not caller.report.gave_up and session.ended_by == ""
+
+
+def test_with_no_fixed_line_left_the_caller_gives_up_on_their_own_line_only_at_the_wait_limit(
+    business: Business,
+) -> None:
+    caller, session, brain = slow_caller(business, 1.0, own_line_seconds=0.05)
+    caller.wait_limit = 0.2
+    started = time.perf_counter()
+    went_on, said_at = own_line_with_no_fixed_line_left(caller, session)
+    assert 0.15 < time.perf_counter() - started < 0.6
+    assert went_on is False and said_at is None
+    assert caller.report.problems == [
+        "a line of the caller's own wasn't ready 0.2 s after the answer ended (still at the "
+        "caller's model), with no fixed line left: the caller gave up"
+    ]
+    assert caller.report.gave_up and session.ended_by == "caller hung up"
+
+
+def test_the_pause_before_answering_counts_from_the_end_of_the_answer(
+    business: Business,
+) -> None:
+    caller, session, brain = slow_caller(business, 0.0)
+    caller.pause = 0.2
+
+    async def paused(since: float) -> float:
+        caller._answer_ended = time.perf_counter() - since
+        started = time.perf_counter()
+        await caller._pause()
+        return time.perf_counter() - started
+
+    assert asyncio.run(paused(0.0)) >= 0.15
+    assert asyncio.run(paused(1.0)) < 0.05  # a caller who took a while to think has paused
 
 
 def test_a_line_that_ends_in_a_spelling_says_the_word_after_it() -> None:

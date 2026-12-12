@@ -356,6 +356,7 @@ def test_the_callers_model_answers_by_voice_and_its_line_is_recorded(
     # The line of the caller's own was started while the question played, and timed.
     [made] = [line for line in call["lines"] if line["generated"]]
     assert made["made_ms"] >= 0 and made["late_ms"] >= 0
+    assert made["made_ms"] == pytest.approx(made["model_ms"] + made["speech_ms"], abs=0.2)
     assert all(line["made_ms"] is None for line in call["lines"] if not line["generated"])
     assert call["caller_problems"] == []
     model = call["caller_model"]

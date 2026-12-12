@@ -810,9 +810,12 @@ async def voice_call(
                 "generated": s.generated,
                 "wait_ms": s.wait_ms,
                 "cut_in": s.cut_in,
-                # A line of the caller's own: how long it took to make, and how long after the
-                # answer ended it was ready (the receptionist's silence prompt is at 8 s).
+                # A line of the caller's own: how long it took to make from the answer's words
+                # being written (the caller's model, then Aura), and how long after the answer
+                # ended it was ready (the receptionist's silence prompt is at 8 s).
                 "made_ms": s.made_ms,
+                "model_ms": s.model_ms,
+                "speech_ms": s.speech_ms,
                 "late_ms": s.late_ms,
             }
             for s in report.lines
