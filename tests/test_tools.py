@@ -16,6 +16,7 @@ from callbook.tools import (
     Toolbox,
     spelled_letters,
     spelled_runs,
+    stops_partway,
     tool_schemas,
 )
 from tests.conftest import london
@@ -451,3 +452,17 @@ def test_a_read_back_the_caller_turns_down_isnt_a_confirmation(store: BookingSto
 def test_a_number_ends_a_run_of_letters() -> None:
     assert spelled_runs("My reference is Q B 1 0 0 0 1, and I'm S-P-O-K-E") == ["QB", "SPOKE"]
     assert spelled_runs("A W 1 4 Q B") == ["AW", "QB"]
+
+
+def test_no_hand_over_for_words_that_stop_partway_unless_the_caller_asked(
+    store: BookingStore,
+) -> None:
+    # 12 December: "That's b o..." was a spelling cut short, and it was put through as "other".
+    said = [("receptionist", "Could you spell your surname?"), ("caller", "That's b o...")]
+    tools = Toolbox(store, spoken=lambda: said)
+    reason = refused(tools, "transfer_to_person", reason="other", summary="Partway through.")
+    assert reason.startswith("The caller's last words stop partway (\"That's b o...\")")
+    assert tools.handover is None
+    asked = ok(tools, "transfer_to_person", reason="asked for a person", summary="Wants Megan.")
+    assert asked["transferring"] is True
+    assert stops_partway("the surname is c a") and not stops_partway("It's B-R-A-K-E.")

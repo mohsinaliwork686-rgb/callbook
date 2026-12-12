@@ -36,6 +36,10 @@ HANDOVER_REASONS = (
     "other",
 )
 
+# Reasons for a hand-over that come from what the receptionist made of the caller's words, not
+# from the caller asking: refused while those words stop partway.
+UNHEARD_REASONS = ("not covered by the notes", "other")
+
 _PLACEHOLDER_NAMES = {
     "",
     "unknown",
@@ -262,6 +266,15 @@ class Toolbox:
         args.no_others()
         if reason not in HANDOVER_REASONS:
             raise ToolRefusal(f"The reason must be one of: {', '.join(HANDOVER_REASONS)}.")
+        if reason in UNHEARD_REASONS:
+            last = next((words for who, words in reversed(self.spoken()) if who == "caller"), "")
+            if stops_partway(last):
+                # 12 December: "That's b o..." (a spelling cut short) was put through as "other".
+                raise ToolRefusal(
+                    f'The caller\'s last words stop partway ("{_tail(last)}"), so they may not '
+                    "have finished. Ask them to go on, or to say it again: words cut off or "
+                    "hard to make out are never a reason to put a caller through."
+                )
         now = self.store.clock.now()
         business = self.business
         if not business.is_open(now):
@@ -415,6 +428,12 @@ def caller_spelling(
     return latest
 
 
+def _tail(text: str, words: int = 4) -> str:
+    """The last few words of a line, to quote."""
+    cut = text.split()
+    return ("... " if len(cut) > words else "") + " ".join(cut[-words:])
+
+
 def _accepted(said: Spoken, index: int) -> bool:
     """Whether the caller answered what was said at `index`, and didn't turn it down."""
     answer = next((words for who, words in said[index + 1 :] if who == "caller"), None)
@@ -424,7 +443,31 @@ def _accepted(said: Spoken, index: int) -> bool:
 def spelled_runs(text: str) -> list[str]:
     """Letters said one at a time, each run of them as one string: "S-P-R-O-C-K-E-T", "s p r o
     c k e t" and "C, A, double S, E" all count. A number ends a run, as in "Q B 1 0 0 0 1"."""
-    runs: list[str] = []
+    return [run for run, _ in _runs(text)]
+
+
+def spelled_names(text: str) -> list[str]:
+    """The runs of letters that spell something, leaving out those that begin a code with a
+    number after them (the QB of a booking reference)."""
+    return [run for run, coded in _runs(text) if not coded]
+
+
+def stops_partway(text: str) -> bool:
+    """Whether the caller's words stop partway: they trail off ("That's b o..."), or end on one
+    or two letters said on their own, as a spelling cut short does ("the surname is c a"). A
+    whole spelling at the end ("B-R-A-K-E") doesn't count."""
+    text = text.rstrip()
+    if text.endswith(("...", "…")):
+        return True
+    runs = _runs(text)
+    letters = [t for t in _TOKEN.findall(text) if t.upper() != "DOUBLE"]
+    ends_spelling = bool(letters) and len(letters[-1]) == 1 and letters[-1].isalpha()
+    return ends_spelling and (not runs or len(runs[-1][0]) <= 2)
+
+
+def _runs(text: str) -> list[tuple[str, bool]]:
+    """Each run of letters, and whether a number comes straight after it."""
+    runs: list[tuple[str, bool]] = []
     run = ""
     double = False
     for word in _TOKEN.findall(text):
@@ -436,11 +479,11 @@ def spelled_runs(text: str) -> list[str]:
             run += word * (2 if double else 1)
         else:
             if len(run) > 1:
-                runs.append(run)
+                runs.append((run, word.isdigit()))
             run = ""
         double = False
     if len(run) > 1:
-        runs.append(run)
+        runs.append((run, False))
     return runs
 
 
