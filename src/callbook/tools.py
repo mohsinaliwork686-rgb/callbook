@@ -7,12 +7,15 @@ the calendar. A refusal comes back as an error result whose reason the model can
 caller as it is (plan, section 5d).
 
 A booking needs the caller's surname spelled, letter by letter, and that spelling said on the
-call: by the caller, or by the receptionist with the caller answering after it. Speech-to-text
-gets names wrong more than anything else (5 of the 15 names on Thursday's voice run), and two of
-those bookings went into the diary under the misheard name."""
+call: by the caller, or by the receptionist with the caller answering after it and not turning it
+down. Speech-to-text gets names wrong more than anything else (5 of the 15 names on Thursday's
+voice run), and two of those bookings went into the diary under the misheard name. It hears
+single letters far better than names, so once the caller has spelled the surname, their latest
+spelling of it is the one that books: a read-back spelled from a misheard word doesn't."""
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 from collections.abc import Callable, Sequence
@@ -53,6 +56,13 @@ _TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _REFERENCE = re.compile(r"(?:QB)?[\s-]*(\d{5})")
 _WORD = re.compile(r"[A-Za-z]+")
+# A word with its apostrophes ("it's" isn't "it" and a letter S), or a number.
+_TOKEN = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)*|\d+")
+# A line that turns a read-back down: "No, ...", "Not quite", "That's not right".
+_DENIAL = re.compile(
+    r"^\W*(no|nope|not|wrong|incorrect|(that|it)(?:'s| is) not|that isn't)\b", re.I
+)
+SAME_NAME = 0.5  # how alike two spellings must be (difflib's ratio) to be of the same name
 
 SPELL_IT_FIRST = (
     "The caller hasn't confirmed how their surname is spelled. Spell it back to them letter by "
@@ -335,9 +345,18 @@ class Toolbox:
                 "the caller, and book the name spelled the way they confirm."
             )
         said = list(self.spoken())
+        others = {"".join(_WORD.findall(word)).upper() for word in name.split()[:-1]}
+        theirs = caller_spelling(said, letters, besides=others)
+        if theirs is not None and theirs != letters:
+            raise ToolRefusal(
+                f"The caller spelled the surname {'-'.join(theirs)}, not {spelled.strip()}. The "
+                "letters a caller spells are the spelling, even where the word you heard is "
+                "different: read the name back with exactly their letters, and book it spelled "
+                "that way once they say it's right."
+            )
         for index, (who, words) in enumerate(said):
             if any(letters in run for run in spelled_runs(words)) and (
-                who == "caller" or any(w == "caller" for w, _ in said[index + 1 :])
+                who == "caller" or _accepted(said, index)
             ):
                 return
         raise ToolRefusal(SPELL_IT_FIRST)
@@ -378,18 +397,42 @@ class Toolbox:
         }
 
 
+def caller_spelling(
+    said: Spoken, like: str, *, besides: set[str] | frozenset[str] = frozenset()
+) -> str | None:
+    """The caller's latest spelling of a name like `like`: the last run of letters they said one
+    at a time that is near enough to it to be the same name, other than `besides` (the letters
+    of their other names). None if they haven't spelled it. On the second live voice run of 12
+    December the caller spelled "p e d a l", and the receptionist read back P-E-D-D-L-E from the
+    word it heard ("Peddle"); a yes to that read-back would have booked it."""
+    latest: str | None = None
+    for who, words in said:
+        if who != "caller":
+            continue
+        for run in spelled_runs(words):
+            if run not in besides and difflib.SequenceMatcher(None, run, like).ratio() >= SAME_NAME:
+                latest = run
+    return latest
+
+
+def _accepted(said: Spoken, index: int) -> bool:
+    """Whether the caller answered what was said at `index`, and didn't turn it down."""
+    answer = next((words for who, words in said[index + 1 :] if who == "caller"), None)
+    return answer is not None and not _DENIAL.match(answer)
+
+
 def spelled_runs(text: str) -> list[str]:
     """Letters said one at a time, each run of them as one string: "S-P-R-O-C-K-E-T", "s p r o
-    c k e t" and "C, A, double S, E" all count."""
+    c k e t" and "C, A, double S, E" all count. A number ends a run, as in "Q B 1 0 0 0 1"."""
     runs: list[str] = []
     run = ""
     double = False
-    for word in _WORD.findall(text):
+    for word in _TOKEN.findall(text):
         word = word.upper()
         if word == "DOUBLE":
             double = True
             continue
-        if len(word) == 1:
+        if len(word) == 1 and word.isalpha():  # a letter on its own
             run += word * (2 if double else 1)
         else:
             if len(run) > 1:
@@ -493,7 +536,7 @@ def tool_schemas(service_ids: list[str]) -> list[ToolParam]:
                 "surname_spelled": {
                     "type": "string",
                     "description": "The surname letter by letter, as confirmed with the caller on "
-                    "this call, like S-M-I-T-H.",
+                    "this call, like S-M-I-T-H. If the caller spelled it, exactly their letters.",
                 },
                 "note": {"type": "string", "description": "Anything the mechanic should know."},
             },

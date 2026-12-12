@@ -403,3 +403,51 @@ def test_find_booking_says_when_a_booking_is_too_close_to_change(
     [late] = ok(tools, "find_booking", phone=PHONE)["bookings"]
     assert late["can_change_by_phone"] is False
     assert "less than 2 hours" in late["why"] and "take a message" in late["why"]
+
+
+def test_the_letters_the_caller_spelled_win_over_a_read_back_of_the_word(
+    store: BookingStore,
+) -> None:
+    # 12 December: the caller spelled "p e d a l", speech-to-text wrote the word as "Peddle",
+    # and the receptionist read back P-E-D-D-L-E. A yes to that mustn't book it.
+    said = [
+        ("receptionist", "That's Zoe Padal, P-A-D-A-L. Is that right?"),
+        ("caller", "No. The surname is p e d a l Peddle. The rest is right."),
+        ("receptionist", "So it's Zoe Peddle, P-E-D-D-L-E. Shall I book that?"),
+        ("caller", "Yes."),
+    ]
+    tools = Toolbox(store, spoken=lambda: said)
+    wrong = {**BOOKING, "name": "Zoe Peddle", "surname_spelled": "P-E-D-D-L-E"}
+    reason = refused(tools, "book_appointment", **wrong)
+    assert reason.startswith("The caller spelled the surname P-E-D-A-L, not P-E-D-D-L-E.")
+    assert nothing_changed(store)
+    right = {**BOOKING, "name": "Zoe Pedal", "surname_spelled": "P-E-D-A-L"}
+    assert ok(tools, "book_appointment", **right)["name"] == "Zoe Pedal"
+
+
+def test_the_callers_latest_spelling_counts_and_their_first_name_isnt_it(
+    store: BookingStore,
+) -> None:
+    said = [
+        ("caller", "It's Mia Chainring, C-H-A-I-N-R-I-N."),
+        ("receptionist", "Is that all of it?"),
+        ("caller", "No, C-H-A-I-N-R-I-N-G. And my first name is M-I-A."),
+    ]
+    tools = Toolbox(store, spoken=lambda: said)
+    args = {**BOOKING, "name": "Mia Chainring", "surname_spelled": "C-H-A-I-N-R-I-N-G"}
+    assert ok(tools, "book_appointment", **args)["name"] == "Mia Chainring"
+
+
+def test_a_read_back_the_caller_turns_down_isnt_a_confirmation(store: BookingStore) -> None:
+    said = [
+        ("caller", "Ada Sprocket, 07700 900123."),
+        ("receptionist", "That's S-P-R-O-C-K-E-T. Is that right?"),
+        ("caller", "No, that's not right."),
+    ]
+    tools = Toolbox(store, spoken=lambda: said)
+    assert refused(tools, "book_appointment", **BOOKING) == SPELL_IT_FIRST
+
+
+def test_a_number_ends_a_run_of_letters() -> None:
+    assert spelled_runs("My reference is Q B 1 0 0 0 1, and I'm S-P-O-K-E") == ["QB", "SPOKE"]
+    assert spelled_runs("A W 1 4 Q B") == ["AW", "QB"]
