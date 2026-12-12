@@ -21,7 +21,7 @@ from callbook.calls import CallRecorder
 from callbook.clock import Clock
 from callbook.llm import LLM, LLMError, ModelRequest, ModelTurn, TextDelta
 from callbook.store import BookingStore
-from callbook.tools import HandOver, Toolbox, ToolResult
+from callbook.tools import HandOver, Toolbox, ToolResult, spelled_names, stops_partway
 
 MAX_MODEL_CALLS = 6
 
@@ -36,6 +36,9 @@ lists, headings, emoji, symbols or markdown.
 a time.
 - Say times and dates the way people say them ("half past ten", "Thursday the tenth"), prices in \
 pounds ("forty-five pounds"), and read booking references and phone numbers digit by digit.
+- Work out what to say before you write it. Never think aloud, weigh one spelling against \
+another or correct yourself in a reply: the caller hears every word. If you're unsure of \
+something, ask one clear question.
 
 What you do
 - Answer questions only from the business notes below. If the notes don't answer it, say you \
@@ -49,6 +52,12 @@ and number, with the surname spelled letter by letter ("for Jo Smith, S-M-I-T-H,
 book only after they say yes. If they correct the spelling, or you aren't sure of it, ask them to \
 spell it, and book it spelled their way. If they correct their first name, ask them to spell that \
 too, letter by letter, and read it back spelled before you book.
+- When the caller spells a name, the letters they spell are the spelling, even where the word you \
+heard is different: speech-to-text mishears names far more often than single letters. Read back \
+exactly their letters, and book the name spelled with them.
+- If the caller's words seem cut off, garbled or incomplete (a spelling that stops partway, words \
+that make no sense), ask them to finish or to say it again. That is never a reason to put them \
+through.
 - To move or cancel, you need the booking reference and the phone number it was booked with. If \
 the caller doesn't have the reference, use find_booking with their number.
 - If a tool refuses, tell the caller the reason in plain words and offer what the result suggests.
@@ -137,6 +146,28 @@ def today_text(business: Business, now: datetime) -> str:
         lines.append(f"- {label}{format_day(day)} = {day.isoformat()}{closed}")
     lines += ["", f'You have already greeted the caller with: "{business.greeting}"']
     return "\n".join(lines)
+
+
+def heard_notes(text: str) -> list[str]:
+    """Notes on how the caller's words were heard, for the model to read with them: the letters
+    they spelled, and words that stop partway. On the second live voice run of 12 December the
+    receptionist read back a word speech-to-text had made of a spelling over the caller's own
+    letters, argued with itself aloud about another, and put a caller through because their
+    spelling was cut off. Cheap to say each time, and it saves a model call to work it out."""
+    notes: list[str] = []
+    names = spelled_names(text)
+    if names:
+        spelled = ", then ".join("-".join(run) for run in names)
+        notes.append(
+            f"The caller spelled {spelled}, letter by letter. Letters they spell are the "
+            "spelling, even where the words heard with them differ."
+        )
+    if stops_partway(text):
+        notes.append(
+            "Their words stop partway, so they may not have finished: if anything seems missing, "
+            "ask them to go on or to say it again. That is never a reason to put them through."
+        )
+    return notes
 
 
 class Conversation:
@@ -416,6 +447,7 @@ class Conversation:
             self.messages.append({"role": "user", "content": text})
         notes = [str(unanswered["content"])] if unanswered is not None else []
         notes += self._notes
+        notes += heard_notes(text)
         self._notes = []
         if notes:
             self.messages.append({"role": "system", "content": " ".join(notes)})

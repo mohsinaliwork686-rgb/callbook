@@ -285,7 +285,14 @@ def test_a_question_the_next_line_doesnt_answer_gets_the_callers_model_first(
     said, following = brain.asked[0]
     assert said[-1] == ("receptionist", "Sure. How do you spell your surname?")
     assert following == "Yes please."
-    assert llm.requests[1].messages[-1] == {"role": "user", "content": "P-E-D-A-L."}
+    assert llm.requests[1].messages[-2:] == [
+        {"role": "user", "content": "P-E-D-A-L."},
+        {
+            "role": "system",
+            "content": "The caller spelled P-E-D-A-L, letter by letter. Letters they spell are "
+            "the spelling, even where the words heard with them differ.",
+        },
+    ]
     record = log.get(run.call_id)
     assert record is not None
     lines = transcript(record, generated=[line.generated for line in run.lines])

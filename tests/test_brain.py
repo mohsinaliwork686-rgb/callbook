@@ -10,6 +10,7 @@ import pytest
 
 from callbook.brain import (
     FAILURE_CLOSED,
+    INSTRUCTIONS,
     SILENT_GOODBYE,
     STILL_THERE,
     Conversation,
@@ -17,6 +18,7 @@ from callbook.brain import (
     Say,
     ToolRan,
     TurnEnded,
+    heard_notes,
     system_prompt,
 )
 from callbook.business import Business
@@ -560,3 +562,19 @@ def test_notes_waiting_together_go_in_one_system_message(setup: Setup) -> None:
     assert sent[-2] == {"role": "user", "content": "Ten, please."}
     assert sent[-1]["role"] == "system"
     assert str(sent[-1]["content"]).count("The caller") == 2
+
+
+def test_the_model_is_told_the_letters_spelled_and_words_that_stop_partway() -> None:
+    # 12 December: the receptionist trusted the word "Peddle" over the letters "p e d a l",
+    # thought aloud about another spelling, and put a caller cut off at "That's b o..." through.
+    assert heard_notes("No. The surname is p e d a l Peddle. The rest is right.") == [
+        "The caller spelled P-E-D-A-L, letter by letter. Letters they spell are the spelling, "
+        "even where the words heard with them differ."
+    ]
+    [spelled, partway] = heard_notes("That's b o...")
+    assert spelled.startswith("The caller spelled B-O, letter by letter.")
+    assert partway.startswith("Their words stop partway") and "never a reason" in partway
+    assert heard_notes("It's QB-10001, Q B 1 0 0 0 1.") == []  # a reference isn't a spelling
+    assert heard_notes("Yes, please.") == []
+    for rule in ("Never think aloud", "the letters they spell are the spelling", "garbled"):
+        assert rule in INSTRUCTIONS
