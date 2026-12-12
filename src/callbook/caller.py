@@ -131,7 +131,14 @@ class Line:
         elif event.get("type") == "agent":
             number = int(event.get("reply", 0))
             self._reply = max(self._reply, number)
-            self.reply_text[number] = self.reply_text.get(number, "") + str(event.get("text", ""))
+            text = str(event.get("text", ""))
+            if event.get("broke_up"):
+                # The line broke up: what was heard of the reply, then the line saying so.
+                text = " ".join(w for w in (str(event.get("heard", "")), text) if w)
+                self.reply_text[number] = text
+                self._changed.set()
+            else:
+                self.reply_text[number] = self.reply_text.get(number, "") + text
 
     # ------------------------------------------------------------------ waiting on it
 

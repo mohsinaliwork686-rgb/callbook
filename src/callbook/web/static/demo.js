@@ -145,7 +145,8 @@ function onEvent(e) {
       stopPlayback();
       break;
     case "agent":
-      agentSaid(e.reply, e.text);
+      // A reply that broke up: what was heard of it, then the line saying so.
+      agentSaid(e.reply, e.text, e.broke_up ? e.heard || "" : null);
       break;
     case "caller":
       callerSaying(e.text);
@@ -186,13 +187,14 @@ function line(kind, who) {
   return { li, text };
 }
 
-function agentSaid(reply, text) {
+function agentSaid(reply, text, heard = null) {
   let entry = replies.get(reply);
   if (!entry) {
     entry = line("agent", "receptionist");
     replies.set(reply, entry);
   }
-  entry.text.textContent += text;
+  if (heard === null) entry.text.textContent += text;
+  else entry.text.textContent = [heard, text].filter(Boolean).join(" ");
 }
 
 function callerSaying(text) {

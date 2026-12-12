@@ -723,6 +723,9 @@ def test_a_piece_that_fails_twice_says_the_line_broke_up_and_the_call_goes_on(
     assert "speech_fallback" in call.stages()
     texts = [e["text"] for e in call.playback.events("agent") if e["reply"] == 2]
     assert texts[-1] == "Sorry, the line broke up for a moment. Could you say that again?"
+    # The page is told what of the reply was heard, so it can show that, then the line.
+    [fallback] = [e for e in call.playback.events("agent") if e.get("broke_up")]
+    assert fallback["reply"] == 2 and fallback["heard"] == "Sure."
 
 
 def test_billed_speech_is_logged_with_the_call(parts: tuple[Path, Business, FixedClock]) -> None:

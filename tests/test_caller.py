@@ -6,18 +6,25 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import cast
 
 from callbook.audio import BROWSER
+from callbook.brain import Conversation
 from callbook.business import Business
-from callbook.caller import Line, Made, SaidLine, VoiceCaller
+from callbook.caller import Line, Made, OwnLine, SaidLine, VoiceCaller
 from callbook.caller_brain import CallerFacts, FollowUps, Said
+from callbook.calls import CallLog
+from callbook.clock import FixedClock
+from callbook.llm import ScriptedLLM
 from callbook.scripts import load_scripts
-from callbook.session import CallSession
-from callbook.speak import SpeakError
+from callbook.session import BROKE_UP_AGAIN, BROKE_UP_HELP, CallSession
+from callbook.speak import FakeSpeaker, SpeakError
 from callbook.spend import BudgetStop
+from callbook.store import BookingStore
 from callbook.voices import word_after_spelling
+from tests.session_kit import QueueListener
 
 CALLS = Path(__file__).resolve().parents[1] / "eval" / "calls"
 
@@ -396,3 +403,87 @@ def test_a_line_that_ends_in_a_spelling_says_the_word_after_it() -> None:
     assert word_after_spelling("It's s p o k e") == "It's s p o k e, Spoke."
     for whole in ("S-P-O-K-E, spelled as in Spoke.", "Yes, that's right.", "That's plan B."):
         assert word_after_spelling(whole) == whole
+
+
+class GreetingWontSpeak:
+    """Aura on 12 December's move-by-reference call, its network down: the greeting can't be
+    spoken, on either try; the line saying it broke up can."""
+
+    def __init__(self) -> None:
+        self.inner = FakeSpeaker(encoding="linear16", sample_rate=BROWSER.sample_rate)
+        self.tries: list[str] = []
+
+    async def speak(self, text: str) -> AsyncGenerator[bytes, None]:
+        self.tries.append(text)
+        if text != BROKE_UP_HELP:
+            raise SpeakError("no audio for 5 seconds")
+        async for chunk in self.inner.speak(text):
+            yield chunk
+
+
+def test_a_greeting_that_broke_up_is_answered_once_the_line_saying_so_has_played(
+    business: Business, db_path: Path, clock: FixedClock
+) -> None:
+    [script] = [s for s in load_scripts(CALLS, business) if s.id == "book-basic-service-thursday"]
+    conversation = Conversation(
+        business=business,
+        store=BookingStore(db_path, business, clock),
+        llm=ScriptedLLM.of([]),
+        recorder=CallLog(db_path, clock).start("phone"),
+        clock=clock,
+    )
+    voice = GreetingWontSpeak()
+    line = Line(BROWSER, speed=50.0)
+    session = CallSession(conversation, QueueListener(), voice, line)
+    line.session = session
+    audio: dict[int, tuple[bytes, float | None]] = {
+        n: (bytes(640), None) for n in range(1, len(script.turns) + 1)
+    }
+    caller = VoiceCaller(script, audio, line, session, speed=50.0, wait_limit=5.0)
+
+    async def go() -> None:
+        call = asyncio.create_task(session.run())
+        talking = asyncio.create_task(caller.run())
+        await line.until(lambda: bool(caller.report.lines) or talking.done(), 5.0)
+        caller.ended.set()
+        session.hang_up()
+        line.hang_up()
+        await asyncio.gather(call, talking)
+
+    asyncio.run(go())
+    assert voice.tries[-1] == BROKE_UP_HELP and len(voice.tries) == 3
+    # The caller took the line saying it broke up as the greeting, and said their first line.
+    assert [said.turn for said in caller.report.lines] == [1]
+    assert caller.heard[0] == ("receptionist", BROKE_UP_HELP)  # not the greeting never heard
+    assert line.written[1] <= line.played[1]
+    assert not caller.report.gave_up
+
+
+def test_a_line_started_on_words_that_then_broke_up_is_thought_again(business: Business) -> None:
+    caller, session, brain = slow_caller(business, 0.01)
+    said = SaidLine(turn=1, at_bytes=0, size=640, speech_ends=None)
+    said.replies_before = 1
+
+    async def go() -> OwnLine:
+        line = caller.line
+        await line.send_event({"type": "turn", "text": "A basic service, please."})
+        await line.send_event({"type": "agent", "reply": 2, "text": "Nine or ten on Thursday?"})
+        await line.send_event({"type": "written", "reply": 2})
+
+        async def breaks_up() -> None:
+            await asyncio.sleep(0.05)
+            fallback = {"type": "agent", "reply": 2, "text": BROKE_UP_AGAIN}
+            await line.send_event({**fallback, "broke_up": True, "heard": ""})
+            await line.send_audio(bytes(BROWSER.bytes_per_second))
+            await line.send_mark("2.end")
+
+        breaking = asyncio.create_task(breaks_up())
+        heard, own = await caller._hear_answer(said, "Yes please.", think=True)
+        await breaking
+        assert heard and own is not None
+        await own.task
+        return own
+
+    own = asyncio.run(go())
+    assert own.heard == BROKE_UP_AGAIN and len(brain.asked_at) == 2
+    assert caller.heard == [("receptionist", BROKE_UP_AGAIN)]

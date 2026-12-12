@@ -480,7 +480,12 @@ class CallSession:
             self.conversation.line_broke(heard, line)
         reply.fixed = line  # if noise stops it, it's this that's said again
         self.recorder.stage("speech_fallback", reply=reply.number)
-        await self.transport.send_event({"type": "agent", "reply": reply.number, "text": line})
+        # The reply's words so far were never all heard: the page keeps those that were, then
+        # this line.
+        await self.transport.send_event(
+            {"type": "agent", "reply": reply.number, "text": line, "broke_up": True, "heard": heard}
+        )
+        await self._written(reply.number)
         try:
             await self._speak(reply, line, tries=1)
         except SpeechFailed as exc:
