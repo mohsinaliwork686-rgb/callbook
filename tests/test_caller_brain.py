@@ -20,6 +20,7 @@ from callbook.caller_brain import (
     NoAnswer,
     Said,
     caller_prompt,
+    hangs_up,
     needs_answer,
     read_answer,
 )
@@ -338,3 +339,30 @@ def test_a_question_the_next_line_doesnt_answer_gets_the_callers_model_first(
         "caller (generated): P-E-D-A-L.",
         "caller: Yes please.",
     ]
+
+
+def test_a_caller_who_is_a_person_hangs_up_on_goodbye() -> None:
+    for reply in ("Thanks for calling Quillbrook Cycles, goodbye.", "You're welcome. Bye!"):
+        assert hangs_up(FACTS, reply)
+    assert not hangs_up(FACTS, "Is there anything else I can help with?")
+    assert not hangs_up(None, "Goodbye.")  # the robocall plays on
+
+
+def test_the_lines_left_after_a_goodbye_go_unsaid(business: Business, tmp_path: Path) -> None:
+    # 12 December's text run: booked, "Thanks for calling Quillbrook Cycles, goodbye.", and the
+    # caller went on with "Half nine. Ken Valve, 07700 900207." and "Yes please."
+    script = parse_script({**SPELL, "expect": {"outcome": "answered"}}, business, source="spell")
+    llm = ScriptedLLM.of([ScriptedReply("We can't do Thursday. Thanks for calling, goodbye.")])
+    brain = Answers("Could I do Friday?")
+    run = asyncio.run(
+        run_script(
+            script,
+            llm=llm,
+            business=business,
+            store_path=tmp_path / "diary.db",
+            log=CallLog(tmp_path / "log.db", FixedClock(NOW)),
+            brain=brain,
+        )
+    )
+    assert [line.text for line in run.lines] == [script.turns[0].caller]
+    assert run.asked == 0 and len(llm.requests) == 1

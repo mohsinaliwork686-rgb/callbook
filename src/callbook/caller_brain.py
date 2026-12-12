@@ -72,6 +72,8 @@ a read-back is right, give or confirm a spelling, choose between what is offered
 <say>NEXT</say>, and the caller hangs up, only when the receptionist asks whether there's \
 anything else, or says goodbye."""
 
+# The receptionist saying goodbye.
+_GOODBYE = re.compile(r"\b(?:good-?\s?bye|bye)\b", re.IGNORECASE)
 # A reply that asks something: a question, or a request to spell, repeat or confirm.
 _ASKS = re.compile(
     r"\?|\b(spell\w*|repeat|confirm|could you|can you|would you|please (?:give|tell|say))\b",
@@ -161,6 +163,14 @@ def parse_facts(data: dict[str, Any]) -> CallerFacts:
 def needs_answer(reply: str) -> bool:
     """Whether a reply asks the caller something, so the next fixed line may not fit it."""
     return bool(_ASKS.search(reply))
+
+
+def hangs_up(facts: CallerFacts | None, reply: str) -> bool:
+    """Whether the caller hangs up on this reply, with any lines left unsaid: a caller who is a
+    person (one with facts; the robocall has none, and plays on) does once the receptionist says
+    goodbye. On the text run of 12 December two callers went on after a goodbye with lines left
+    over, and a booked call ended with the receptionist unsure what the caller wanted."""
+    return facts is not None and bool(_GOODBYE.search(reply))
 
 
 def caller_prompt(facts: CallerFacts, said: Said, next_line: str | None) -> str:
@@ -273,6 +283,8 @@ class FollowUps:
 
     async def answer(self, said: Said, reply: str, next_line: str | None) -> str | None:
         if self.facts is None or self.added >= self.limit or not needs_answer(reply):
+            return None
+        if hangs_up(self.facts, reply):
             return None
         self.asked += 1
         line = await self.brain.answer(self.facts, said, next_line)

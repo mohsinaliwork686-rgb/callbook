@@ -8,7 +8,7 @@ import asyncio
 import time
 from collections.abc import AsyncGenerator
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from callbook.audio import BROWSER
 from callbook.brain import Conversation
@@ -17,7 +17,8 @@ from callbook.caller import Line, Made, OwnLine, SaidLine, VoiceCaller
 from callbook.caller_brain import CallerFacts, FollowUps, Said
 from callbook.calls import CallLog
 from callbook.clock import FixedClock
-from callbook.llm import ScriptedLLM
+from callbook.listen import CallerFinished, Words
+from callbook.llm import ScriptedLLM, ScriptedReply
 from callbook.scripts import load_scripts
 from callbook.session import BROKE_UP_AGAIN, BROKE_UP_HELP, CallSession
 from callbook.speak import FakeSpeaker, SpeakError
@@ -421,25 +422,34 @@ class GreetingWontSpeak:
             yield chunk
 
 
-def test_a_greeting_that_broke_up_is_answered_once_the_line_saying_so_has_played(
-    business: Business, db_path: Path, clock: FixedClock
-) -> None:
+def live_call(
+    business: Business, db_path: Path, clock: FixedClock, voice: Any, llm: ScriptedLLM
+) -> tuple[CallSession, QueueListener, Line, VoiceCaller]:
+    """A real call session, on the caller's end of the line, with the scripted caller."""
     [script] = [s for s in load_scripts(CALLS, business) if s.id == "book-basic-service-thursday"]
     conversation = Conversation(
         business=business,
         store=BookingStore(db_path, business, clock),
-        llm=ScriptedLLM.of([]),
+        llm=llm,
         recorder=CallLog(db_path, clock).start("phone"),
         clock=clock,
     )
-    voice = GreetingWontSpeak()
+    listener = QueueListener()
     line = Line(BROWSER, speed=50.0)
-    session = CallSession(conversation, QueueListener(), voice, line)
+    session = CallSession(conversation, listener, voice, line)
     line.session = session
     audio: dict[int, tuple[bytes, float | None]] = {
         n: (bytes(640), None) for n in range(1, len(script.turns) + 1)
     }
     caller = VoiceCaller(script, audio, line, session, speed=50.0, wait_limit=5.0)
+    return session, listener, line, caller
+
+
+def test_a_greeting_that_broke_up_is_answered_once_the_line_saying_so_has_played(
+    business: Business, db_path: Path, clock: FixedClock
+) -> None:
+    voice = GreetingWontSpeak()
+    session, _, line, caller = live_call(business, db_path, clock, voice, ScriptedLLM.of([]))
 
     async def go() -> None:
         call = asyncio.create_task(session.run())
@@ -457,6 +467,27 @@ def test_a_greeting_that_broke_up_is_answered_once_the_line_saying_so_has_played
     assert caller.heard[0] == ("receptionist", BROKE_UP_HELP)  # not the greeting never heard
     assert line.written[1] <= line.played[1]
     assert not caller.report.gave_up
+
+
+def test_a_caller_hangs_up_on_goodbye_with_lines_left(
+    business: Business, db_path: Path, clock: FixedClock
+) -> None:
+    voice = FakeSpeaker(encoding="linear16", sample_rate=BROWSER.sample_rate)
+    llm = ScriptedLLM.of([ScriptedReply("We're full on Thursday. Thanks for calling, goodbye.")])
+    session, listener, line, caller = live_call(business, db_path, clock, voice, llm)
+
+    async def go() -> None:
+        call = asyncio.create_task(session.run())
+        talking = asyncio.create_task(caller.run())
+        await line.until(lambda: bool(caller.report.lines) or talking.done(), 5.0)
+        first = caller.report.lines[0].text
+        listener.say(Words(first, final=True), CallerFinished(first, 0.5, "speech_final"))
+        await asyncio.wait_for(talking, 5.0)
+        await asyncio.wait_for(call, 5.0)
+
+    asyncio.run(go())
+    assert [said.turn for said in caller.report.lines] == [1]  # four lines in the script
+    assert caller.report.hung_up and session.ended_by == "caller hung up"
 
 
 def test_a_line_started_on_words_that_then_broke_up_is_thought_again(business: Business) -> None:

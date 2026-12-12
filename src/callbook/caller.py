@@ -12,7 +12,9 @@ their line, and wait for the answer to finish before saying the next one. A turn
 `interrupt_after_words` is cut into: the next line starts once that many words of the reply have
 played (at Aura's pace, about 2.5 words a second). A silent turn says nothing and waits for
 whatever the receptionist says next. A moment after the last line's answer they hang up, unless
-the receptionist has ended the call already (a hand-over, or goodbye after a silence).
+the receptionist has ended the call already (a hand-over, or goodbye after a silence). A caller
+who is a person (one with facts) hangs up as soon as the receptionist says goodbye, with any lines
+left unsaid.
 
 When an answer asks something, the caller's model (caller_brain.py) may say a line of its own
 first, from the script's facts: it is spoken by Aura's REST voice there and then, in the caller's
@@ -44,7 +46,7 @@ from functools import partial
 from typing import Any
 
 from callbook.audio import AudioFormat, silence
-from callbook.caller_brain import FollowUps, Said
+from callbook.caller_brain import FollowUps, Said, hangs_up
 from callbook.scripts import CallScript
 from callbook.session import CallSession
 from callbook.speak import SpeakError
@@ -345,6 +347,8 @@ class VoiceCaller:
         for number, turn in enumerate(turns, start=1):
             if self.ended.is_set():
                 return
+            if self._goodbye():
+                break  # the receptionist said goodbye: the rest goes unsaid
             if not turn.caller.strip():
                 before = self.session.replies
                 if not await self._answer_after(before):
@@ -518,6 +522,11 @@ class VoiceCaller:
             self.session.hang_up()
             return False
         return True
+
+    def _goodbye(self) -> bool:
+        """Whether the caller hangs up on what the receptionist last said."""
+        who, words = self.heard[-1] if self.heard else ("", "")
+        return who == "receptionist" and hangs_up(self.script.caller, words)
 
     def _quiet(self, reply: int) -> bool:
         return not self.line.playing(reply)

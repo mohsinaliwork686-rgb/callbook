@@ -32,7 +32,7 @@ from typing import Any, Protocol
 
 from callbook.brain import Conversation, Event, Say, TurnEnded
 from callbook.business import Business
-from callbook.caller_brain import CallerBrain, CallerFacts, FollowUps, parse_facts
+from callbook.caller_brain import CallerBrain, CallerFacts, FollowUps, hangs_up, parse_facts
 from callbook.calls import CallLog
 from callbook.clock import FixedClock
 from callbook.llm import LLM, ScriptedLLM, ScriptedReply, ToolCall
@@ -267,7 +267,8 @@ async def run_script(
 ) -> ScriptRun:
     """Play the caller's lines through a real conversation and check where it ended up. With a
     `brain`, a reply that asks something the next line doesn't answer gets the caller's model's
-    answer first (caller_brain.py).
+    answer first (caller_brain.py). A caller with facts hangs up once the receptionist says
+    goodbye.
 
     The store at `store_path` should be new: the script's setup and expectations assume an
     empty diary. The call goes into `log`."""
@@ -316,7 +317,7 @@ async def run_script(
 
     turns = script.turns
     for number, turn in enumerate(turns, start=1):
-        if conversation.ended:
+        if conversation.ended or hangs_up(script.caller, said[-1][1]):
             break
         if not turn.caller.strip():
             line = conversation.caller_silent()
