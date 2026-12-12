@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import io
 import json
+from collections.abc import Callable, Mapping
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -83,12 +85,13 @@ def run(
     claude: Recorded | None = None,
     heard: list[str] | None = None,
     record: tuple[str, ...] = ("book-basic-service-thursday", "book-caller-interrupts"),
+    deepgram: Deepgram | None = None,
     **kw: float,
 ) -> tuple[int, str, Deepgram, Path]:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-no-key")
     make_audio(scripts, tmp_path / "audio", [s.id for s in chosen])
     settings = Settings(db_path=tmp_path / "log.db", deepgram_api_key="dg-test-key")
-    deepgram = Deepgram(chosen, BROWSER)
+    deepgram = deepgram or Deepgram(chosen, BROWSER)
     if heard is not None:
         deepgram.queue[0] = heard
     synthesize, _ = tone_voice()
@@ -233,6 +236,40 @@ def test_the_deepgram_cap_stops_the_run_before_it_passes(
     assert data["calls"] == []  # the call it stopped in isn't scored
     assert data["spend"]["spent_usd"]["deepgram"] <= 0.001
     assert "stopped early" in out
+
+
+class CtrlC(Deepgram):
+    """Deepgram, until the second call opens its speech-to-text: Ctrl+C there."""
+
+    def connect(self) -> Callable[[str, Mapping[str, str]], Any]:
+        inner = super().connect()
+
+        async def connect(url: str, headers: Mapping[str, str]) -> Any:
+            if "/v1/listen" in url and self.ears:
+                raise KeyboardInterrupt
+            return await inner(url, headers)
+
+        return connect
+
+
+def test_ctrl_c_stops_the_run_cleanly_and_keeps_the_calls_it_finished(
+    scripts: list[CallScript],
+    business: Business,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    chosen = pick_scripts(scripts, ["handover-asks-for-person", "book-basic-service-thursday"])
+    code, out, _, path = run(
+        scripts, chosen, business, tmp_path, monkeypatch, deepgram=CtrlC(chosen, BROWSER)
+    )
+    data = json.loads(path.read_text())
+    assert code == 130
+    assert data["stopped"] == "interrupted (Ctrl+C) after 1 call of 2"
+    assert [c["id"] for c in data["calls"]] == [chosen[0].id]  # the call it was in isn't scored
+    assert "stopped early: interrupted (Ctrl+C) after 1 call of 2" in out
+    err = capsys.readouterr().err
+    assert err == "callbook: stopped: interrupted (Ctrl+C) after 1 call of 2\n"
 
 
 def test_without_yes_only_the_estimate_is_printed(

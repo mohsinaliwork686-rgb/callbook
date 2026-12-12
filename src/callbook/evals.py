@@ -1003,7 +1003,14 @@ def run_voice_eval(
             _progress(out, call)
         return None
 
-    failure = asyncio.run(go())
+    interrupted = False
+    try:
+        failure = asyncio.run(go())
+    except KeyboardInterrupt:
+        # Ctrl+C: the call it was in isn't scored; the ones before it are written, as when a cap
+        # stops the run.
+        interrupted = True
+        failure = f"interrupted (Ctrl+C) after {_count(len(calls), 'call')} of {len(scripts)}"
     data: dict[str, Any] = {
         "kind": "voice",
         "channel": options.channel,
@@ -1022,6 +1029,8 @@ def run_voice_eval(
     if failure:
         print(f"callbook: stopped: {failure}", file=sys.stderr)
     _finish(out, data, path, removed)
+    if interrupted:
+        return 130  # as a shell reports Ctrl+C
     if failure:
         return 2
     return 0 if calls and all(c["passed"] for c in calls) and not budget.stopped else 1
