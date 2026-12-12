@@ -108,6 +108,15 @@ def test_the_prompt_has_the_notes_cached_and_today_separate(business: Business) 
     assert "Thanks for calling Quillbrook Cycles." in today["text"]
 
 
+def test_a_corrected_first_name_is_spelled_before_booking(business: Business) -> None:
+    # 12 December: "It should be Lena, not Wenus" was heard as "Lina", and booked as heard.
+    notes, _ = system_prompt(business, london(2026, 12, 8, 10, 10))
+    assert (
+        "If they correct their first name, ask them to spell that too, letter by letter, and read "
+        "it back spelled before you book." in notes["text"]
+    )
+
+
 def test_the_prompt_marks_closed_days_and_a_closed_shop(business: Business) -> None:
     _, today = system_prompt(business, london(2026, 12, 20, 17, 0))
     assert "The shop is closed now. It opens again on Monday 21 December at 09:00." in today["text"]

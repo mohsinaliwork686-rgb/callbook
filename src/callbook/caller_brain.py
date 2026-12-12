@@ -53,9 +53,10 @@ directions or reasons. The scripted line still comes after yours.
 - Use only the caller's facts. Never make up anything that isn't in them: no other names, \
 numbers, references, days, times, bikes or problems. If you're asked for something the facts \
 don't have, say you don't know.
-- You may say yes or no, spell the surname letter by letter, repeat the phone number or the \
-booking reference, correct anything the receptionist got wrong (a misheard name, spelling, \
-number, day or time), and choose between a message and being put through as the facts say.
+- You may say yes or no, spell the surname or the first name letter by letter, repeat the phone \
+number or the booking reference, correct anything the receptionist got wrong (a misheard name, \
+spelling, number, day or time), and choose between a message and being put through as the facts \
+say.
 - When no scripted line is left, still answer a real question in the caller's words: say whether \
 a read-back is right, give or confirm a spelling, choose between what is offered. Write \
 <say>NEXT</say>, and the caller hangs up, only when the receptionist asks whether there's \
