@@ -247,6 +247,12 @@ class FollowUps:
             return None
         self.asked += 1
         line = await self.brain.answer(self.facts, said, next_line)
+        if line and next_line is not None and _words(line) == _words(next_line):
+            return None  # the fixed line itself, written out: say it, from its own audio
         if line:
             self.added += 1
         return line
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower())

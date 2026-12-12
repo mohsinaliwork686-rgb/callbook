@@ -158,6 +158,12 @@ def test_it_is_asked_only_after_a_question_and_adds_at_most_the_limit() -> None:
     follow, got = asyncio.run(go())
     assert got == [None, "P-E-D-A-L.", "Yes.", None]
     assert follow.asked == 2 and follow.added == 2
+    # The fixed line written out again is the fixed line, as on 12 December's voice run, where
+    # Aura was asked for "Half three then. Omar Brake, 07700 900205." during the call.
+    same = FollowUps(Answers("half three then, Omar Brake: 07700 900205"), FACTS)
+    line = "Half three then. Omar Brake, 07700 900205."
+    assert asyncio.run(same.answer(SAID, "Would half past three suit you?", line)) is None
+    assert same.asked == 1 and same.added == 0
     nobody = FollowUps(NextLine(), None)
     assert asyncio.run(nobody.answer(SAID, "Hello?", None)) is None and nobody.asked == 0
 
