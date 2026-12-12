@@ -5,6 +5,7 @@ caller's own can't be said."""
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 from typing import cast
 
@@ -158,11 +159,21 @@ def voice_caller(business: Business, failure: Exception) -> tuple[VoiceCaller, S
     return caller, session
 
 
+def follow_up(caller: VoiceCaller, reply: str = "How do you spell it?") -> bool:
+    """A line of the caller's own for an answer that has just played, as far as it goes."""
+
+    async def go() -> bool:
+        own = caller._own_line([("receptionist", reply)], reply, "Yes please.", 2)
+        return await caller._follow_up(own, "Yes please.")
+
+    return asyncio.run(go())
+
+
 def test_a_line_of_their_own_that_aura_cant_say_falls_back_to_the_fixed_line(
     business: Business,
 ) -> None:
     caller, session = voice_caller(business, SpeakError("Aura said HTTP 503"))
-    assert asyncio.run(caller._follow_up("How do you spell it?", "Yes please.")) is True
+    assert follow_up(caller) is True
     assert caller.report.problems == [
         "a line of the caller's own couldn't be said: Aura said HTTP 503"
     ]
@@ -171,6 +182,96 @@ def test_a_line_of_their_own_that_aura_cant_say_falls_back_to_the_fixed_line(
 
 def test_the_spend_cap_on_a_line_of_their_own_ends_the_call(business: Business) -> None:
     caller, session = voice_caller(business, BudgetStop("stopped before a deepgram request"))
-    assert asyncio.run(caller._follow_up("How do you spell it?", "Yes please.")) is False
+    assert follow_up(caller) is False
     assert isinstance(caller.error, BudgetStop)
     assert caller.ended.is_set() and session.ended_by == "caller hung up"
+
+
+class Slow:
+    """A caller's model that takes its time over each answer, as on a slow connection."""
+
+    def __init__(self, seconds: float) -> None:
+        self.seconds = seconds
+        self.asked_at: list[float] = []
+
+    async def answer(self, facts: CallerFacts, said: Said, next_line: str | None) -> str | None:
+        self.asked_at.append(time.perf_counter())
+        await asyncio.sleep(self.seconds)
+        return "P-E-D-A-L."
+
+
+def slow_caller(
+    business: Business, seconds: float, *, own_line_seconds: float = 5.0
+) -> tuple[VoiceCaller, Session, Slow]:
+    [script] = [s for s in load_scripts(CALLS, business) if s.id == "book-basic-service-thursday"]
+    brain = Slow(seconds)
+
+    async def synthesize(text: str) -> tuple[bytes, float | None]:
+        return bytes(640), None
+
+    session = Session()
+    caller = VoiceCaller(
+        script,
+        {},
+        Line(BROWSER, speed=10.0),
+        cast(CallSession, session),
+        follow=FollowUps(brain, CallerFacts(wants="a service", name="Zoe Pedal")),
+        synthesize=synthesize,
+        own_line_seconds=own_line_seconds,
+    )
+    caller.line.session = cast(CallSession, session)
+    return caller, session, brain
+
+
+def test_a_line_not_ready_in_time_gives_way_to_the_fixed_line(business: Business) -> None:
+    # 12 December: a line of the caller's own took 24 s, the receptionist asked twice whether
+    # anyone was there, and the call ended for silence before it was said.
+    caller, session, brain = slow_caller(business, 1.0, own_line_seconds=0.1)
+    started = time.perf_counter()
+    assert follow_up(caller) is True
+    assert time.perf_counter() - started < 0.5  # not waited for
+    assert caller.report.problems == [
+        "a line of the caller's own wasn't ready 0.1 s after the answer ended; the fixed line "
+        "went instead"
+    ]
+    assert caller.report.lines == [] and not caller.ended.is_set()
+
+
+def test_a_line_ready_only_after_the_call_ended_is_never_said(business: Business) -> None:
+    caller, session, brain = slow_caller(business, 0.3)
+
+    async def go() -> bool:
+        own = caller._own_line([], "Is that right?", "Yes please.", 2)
+        asyncio.get_running_loop().call_later(0.05, caller.ended.set)
+        return await caller._follow_up(own, "Yes please.")
+
+    started = time.perf_counter()
+    assert asyncio.run(go()) is False
+    assert time.perf_counter() - started < 0.25  # the end of the call stopped the wait
+    assert caller.report.lines == [] and caller.report.problems == []
+
+
+def test_the_caller_starts_on_their_line_while_the_answer_is_still_playing(
+    business: Business,
+) -> None:
+    caller, session, brain = slow_caller(business, 0.05)
+    said = SaidLine(turn=1, at_bytes=0, size=640, speech_ends=None)
+    said.replies_before = 1
+
+    async def go() -> tuple[bool, float]:
+        line = caller.line
+        await line.send_event({"type": "turn", "text": "A basic service, please."})
+        await line.send_event({"type": "agent", "reply": 2, "text": "How do you spell it?"})
+        await line.send_audio(bytes(BROWSER.bytes_per_second * 3))  # 0.3 s at ten times speed
+        await line.send_mark("2.end")
+        heard, own = await caller._hear_answer(said, "Yes please.", think=True)
+        assert own is not None and own.reply == 2
+        made = await own.task
+        assert made is not None and made[0] == "P-E-D-A-L."
+        return heard, made[3]
+
+    heard, ready = asyncio.run(go())
+    assert heard and caller.heard == [("receptionist", "How do you spell it?")]
+    # Asked as soon as the answer's words were all known, and ready before it finished playing.
+    assert brain.asked_at[0] < ready < caller.line.played[2]
+    assert caller.line.sent[2] < caller.line.played[2]

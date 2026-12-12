@@ -36,7 +36,7 @@ import httpx2
 from callbook.audio import AudioFormat
 from callbook.brain import MAX_MODEL_CALLS, STILL_THERE, Conversation, system_prompt
 from callbook.business import Business
-from callbook.caller import ANSWER_PAUSE, Line, SaidLine, VoiceCaller
+from callbook.caller import ANSWER_PAUSE, OWN_LINE_SECONDS, Line, SaidLine, VoiceCaller
 from callbook.caller_brain import (
     CALLER_EFFORT,
     CALLER_MAX_TOKENS,
@@ -697,6 +697,8 @@ class VoiceRunOptions:
     silence_seconds: float = SILENCE_SECONDS
     max_call_seconds: float = 300.0
     speed: float = 1.0  # 1.0 is real time; tests run faster
+    # How long after an answer ends a line of the caller's own may still take to be made.
+    own_line_seconds: float = OWN_LINE_SECONDS
 
 
 async def voice_call(
@@ -773,6 +775,7 @@ async def voice_call(
             speed=options.speed,
             follow=follow,
             synthesize=spoken,
+            own_line_seconds=options.own_line_seconds,
         )
         calling = asyncio.create_task(caller.run())
         try:
@@ -807,6 +810,10 @@ async def voice_call(
                 "generated": s.generated,
                 "wait_ms": s.wait_ms,
                 "cut_in": s.cut_in,
+                # A line of the caller's own: how long it took to make, and how long after the
+                # answer ended it was ready (the receptionist's silence prompt is at 8 s).
+                "made_ms": s.made_ms,
+                "late_ms": s.late_ms,
             }
             for s in report.lines
         ],

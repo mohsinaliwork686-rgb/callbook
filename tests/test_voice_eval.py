@@ -316,6 +316,11 @@ def test_the_callers_model_answers_by_voice_and_its_line_is_recorded(
         (last, False),
     ]
     assert all(line["wait_ms"] > 0 for line in call["lines"])
+    # The line of the caller's own was started while the question played, and timed.
+    [made] = [line for line in call["lines"] if line["generated"]]
+    assert made["made_ms"] >= 0 and made["late_ms"] >= 0
+    assert all(line["made_ms"] is None for line in call["lines"] if not line["generated"])
+    assert call["caller_problems"] == []
     model = call["caller_model"]
     assert model["asked"] == len(caller.bodies) == 2 and model["lines_added"] == 1
     assert model["speech_characters"] == len("P-E-D-A-L.") and model["speech_cost_usd"] > 0
