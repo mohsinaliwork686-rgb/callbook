@@ -62,8 +62,24 @@ CHARACTERS_PER_SECOND = 14.0
 
 _PHONE = re.compile(r"(?<!\d)(0\d{4})\s?(\d{5,6})(?!\d)")
 _REFERENCE = re.compile(r"\bQB-(\d{5})\b")
+# Two or more letters said one at a time, at the very end of a line: "B-R-A-K-E.", "s p o k e"
+_TRAILING_SPELLING = re.compile(r"(?<![A-Za-z'’])((?:[A-Za-z][\s,-]+)+[A-Za-z])([.!?]*)\s*$")
 
 Synthesize = Callable[[str, str, AudioFormat], bytes]
+
+
+def word_after_spelling(text: str) -> str:
+    """A line that ends in a spelling, with the word said after it: "that's B-R-A-K-E." becomes
+    "that's B-R-A-K-E, Brake.", as people often spell. Aura's REST voice cuts the end off a line
+    that ends in spelled letters: on the second live voice run of 12 December all five lines the
+    caller's model ended with a spelling lost their last one to three letters (B-R-A-K-E was
+    heard as "b o", S-P-O-K-E as "SPO"), and none of the fifteen that didn't. With a word after
+    the letters, they all come through; lines spelled mid-way through did."""
+    match = _TRAILING_SPELLING.search(text)
+    if match is None:
+        return text
+    letters = "".join(ch for ch in match.group(1) if ch.isalpha())
+    return f"{text[: match.end(1)].rstrip(' ,-')}, {letters.capitalize()}{match.group(2) or '.'}"
 
 
 def spoken_form(text: str) -> str:

@@ -45,6 +45,7 @@ from callbook.scripts import CallScript
 from callbook.session import CallSession
 from callbook.speak import SpeakError
 from callbook.spend import BudgetStop
+from callbook.voices import word_after_spelling
 
 # A line the caller's model added, spoken: its audio in the call's format, and where speech ends.
 Synthesize = Callable[[str], Awaitable[tuple[bytes, float | None]]]
@@ -373,6 +374,7 @@ class VoiceCaller:
             extra = await self.follow.answer(heard, reply, next_line)
             if extra is None:
                 return None
+            extra = word_after_spelling(extra)  # Aura cuts a line off at a final spelling
             audio, ends = await self.synthesize(extra)
             return extra, audio, ends, self.line.monotonic()
 

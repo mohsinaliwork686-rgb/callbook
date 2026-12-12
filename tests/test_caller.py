@@ -17,6 +17,7 @@ from callbook.scripts import load_scripts
 from callbook.session import CallSession
 from callbook.speak import SpeakError
 from callbook.spend import BudgetStop
+from callbook.voices import word_after_spelling
 
 CALLS = Path(__file__).resolve().parents[1] / "eval" / "calls"
 
@@ -267,7 +268,7 @@ def test_the_caller_starts_on_their_line_while_the_answer_is_still_playing(
         heard, own = await caller._hear_answer(said, "Yes please.", think=True)
         assert own is not None and own.reply == 2
         made = await own.task
-        assert made is not None and made[0] == "P-E-D-A-L."
+        assert made is not None and made[0] == "P-E-D-A-L, Pedal."
         return heard, made[3]
 
     heard, ready = asyncio.run(go())
@@ -275,3 +276,14 @@ def test_the_caller_starts_on_their_line_while_the_answer_is_still_playing(
     # Asked as soon as the answer's words were all known, and ready before it finished playing.
     assert brain.asked_at[0] < ready < caller.line.played[2]
     assert caller.line.sent[2] < caller.line.played[2]
+
+
+def test_a_line_that_ends_in_a_spelling_says_the_word_after_it() -> None:
+    # 12 December: Aura's audio for every added line that ended in spelled letters stopped
+    # before the last of them ("B-R-A-K-E." was heard as "b o"); lines that went on didn't.
+    assert word_after_spelling("My name is Omar Brake, that's B-R-A-K-E.") == (
+        "My name is Omar Brake, that's B-R-A-K-E, Brake."
+    )
+    assert word_after_spelling("It's s p o k e") == "It's s p o k e, Spoke."
+    for whole in ("S-P-O-K-E, spelled as in Spoke.", "Yes, that's right.", "That's plan B."):
+        assert word_after_spelling(whole) == whole

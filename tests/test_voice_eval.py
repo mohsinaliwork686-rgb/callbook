@@ -349,7 +349,7 @@ def test_the_callers_model_answers_by_voice_and_its_line_is_recorded(
     assert call["outcome"] == "booked" and call["passed"]
     assert [(line["said"], line["generated"]) for line in call["lines"]] == [
         (first, False),
-        ("P-E-D-A-L.", True),
+        ("P-E-D-A-L, Pedal.", True),  # a line that ends in a spelling gets the word too
         (last, False),
     ]
     assert all(line["wait_ms"] > 0 for line in call["lines"])
@@ -360,14 +360,15 @@ def test_the_callers_model_answers_by_voice_and_its_line_is_recorded(
     assert call["caller_problems"] == []
     model = call["caller_model"]
     assert model["asked"] == len(caller.bodies) == 2 and model["lines_added"] == 1
-    assert model["speech_characters"] == len("P-E-D-A-L.") and model["speech_cost_usd"] > 0
+    assert model["speech_characters"] == len("P-E-D-A-L, Pedal.")
+    assert model["speech_cost_usd"] > 0
     # The receptionist heard the spelling as a turn of its own, and booked under it. A turn that
     # ends in a letter waits for UtteranceEnd, in case more letters follow.
     assert [t["heard"] for t in call["turns"]] == [first, "P-E-D-A-L.", last]
     assert [t["by"] for t in call["turns"]] == ["speech_final", "utterance_end", "speech_final"]
     assert "<caller_facts>" in caller.bodies[0]["messages"][0]["content"]
     assert len(claude.bodies) == 4  # the caller's model went through its own client
-    assert "Aura spoke them at run time, 10 characters" in out
+    assert "Aura spoke them at run time, 17 characters" in out
 
     # The recording keeps the added line's audio, so the caller's stream rebuilds exactly and
     # the whole call replays to the same booking.
@@ -379,7 +380,7 @@ def test_the_callers_model_answers_by_voice_and_its_line_is_recorded(
             "turn": None,
             "at_bytes": added[0]["at_bytes"],
             "generated": True,
-            "said": "P-E-D-A-L.",
+            "said": "P-E-D-A-L, Pedal.",
             "audio": "caller-added-1.wav",
         }
     ]
