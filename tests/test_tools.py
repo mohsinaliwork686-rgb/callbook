@@ -439,6 +439,34 @@ def test_the_callers_latest_spelling_counts_and_their_first_name_isnt_it(
     assert ok(tools, "book_appointment", **args)["name"] == "Mia Chainring"
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Lena Sprocket, L-E-N-A, S-P-R-O-C-K-E-T. My number is 01632 960204.",
+        "That's S-P-R-O-C-K-E-T, and Lena is L-E-N-A.",
+        "l e n a s p r o c k e t",
+    ],
+)
+def test_a_first_name_spelled_next_to_the_surname_isnt_part_of_it(
+    store: BookingStore, line: str
+) -> None:
+    # 12 December, text run: the caller spelled both names in one line, and the check read
+    # L-E-N-A-S-P-R-O-C-K-E-T as the surname, refusing the right spelling twice.
+    said = [
+        ("receptionist", "Could I take your full name and the best phone number?"),
+        ("caller", line),
+        ("receptionist", "The booking is under Lena Sprocket, S-P-R-O-C-K-E-T. Shall I book it?"),
+        ("caller", "Yes, that's right, please book it."),
+    ]
+    tools = Toolbox(store, spoken=lambda: said)
+    args = {**BOOKING, "name": "Lena Sprocket", "surname_spelled": "S-P-R-O-C-K-E-T"}
+    assert ok(tools, "book_appointment", **args)["name"] == "Lena Sprocket"
+    wrong = {**BOOKING, "name": "Lena Sprockit", "surname_spelled": "S-P-R-O-C-K-I-T"}
+    assert refused(tools, "book_appointment", **wrong).startswith(
+        "The caller spelled the surname S-P-R-O-C-K-E-T, not S-P-R-O-C-K-I-T."
+    )
+
+
 def test_a_read_back_the_caller_turns_down_isnt_a_confirmation(store: BookingStore) -> None:
     said = [
         ("caller", "Ada Sprocket, 07700 900123."),

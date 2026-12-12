@@ -423,9 +423,28 @@ def caller_spelling(
         if who != "caller":
             continue
         for run in spelled_runs(words):
-            if run not in besides and difflib.SequenceMatcher(None, run, like).ratio() >= SAME_NAME:
-                latest = run
+            for part in _apart_from(run, besides):
+                if difflib.SequenceMatcher(None, part, like).ratio() >= SAME_NAME:
+                    latest = part
     return latest
+
+
+def _apart_from(run: str, besides: set[str] | frozenset[str]) -> list[str]:
+    """A run without the spelling of another of the caller's names at its start or end. A comma
+    doesn't end a run (speech-to-text puts them between letters too), so "L-E-N-A,
+    S-P-R-O-C-K-E-T" is one run, LENASPROCKET: the surname in it is SPROCKET. The text run of 12
+    December refused Lena Sprocket's right spelling twice that way. A run that is only another
+    name gives nothing."""
+    if run in besides:
+        return []
+    parts = []
+    for other in besides:
+        if len(other) > 1 and len(run) - len(other) > 1:
+            if run.startswith(other):
+                parts.append(run[len(other) :])
+            if run.endswith(other):
+                parts.append(run[: -len(other)])
+    return parts or [run]
 
 
 def _tail(text: str, words: int = 4) -> str:
