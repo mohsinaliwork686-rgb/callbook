@@ -18,17 +18,19 @@ left unsaid.
 
 When an answer asks something, the caller's model (caller_brain.py) may say a line of its own
 first, from the script's facts: it is spoken by Aura's REST voice there and then, in the caller's
-voice, and goes down the line like any other. The words of each reply come from the page events,
-as the demo page shows them. The caller starts on their line as soon as the answer's words are
-all written (the page is told), while the answer is still being spoken, as a person thinks while
-they listen; if it isn't ready within `OWN_LINE_SECONDS` of the answer ending, the fixed line
-goes instead and the report says so. With no fixed line left, the caller waits for their own
-line however long it takes, as a person asked a question would, rather than hang up on it. On the
-first live voice run of 12 December the model and Aura, asked only once the answer had played,
-took 2 to 13 seconds a line on a slow connection, and once 24. On the second, the caller started
-once the answer's audio had all come, but on a slow connection that was often under a second
-before it finished playing, though its words had been written 10 to 25 seconds before: three
-calls ended with the caller hanging up on a question while its line was still being made.
+voice, and goes down the line like any other. The words of each reply come from the page events, as
+the demo page shows them. The caller starts on their line as soon as the answer's words are all
+written (the page is told), while the answer is still being spoken, as a person thinks while they
+listen; if it isn't ready within `OWN_LINE_SECONDS` of the answer ending, the fixed line goes
+instead and the report says so, and the line, never said, doesn't count against the model's limit.
+With no fixed line left, the caller waits for their own line for as long as the call is up, as a
+person asked a question would, rather than hang up on it, and a line Aura couldn't say is asked for
+once more. On the first live voice run of 12 December the model and Aura, asked only once the
+answer had played, took 2 to 13 seconds a line on a slow connection, and once 24. On the second,
+the caller started once the answer's audio had all come, but on a slow connection that was often
+under a second before it finished playing, though its words had been written 10 to 25 seconds
+before: three calls ended with the caller hanging up on a question while its line was still being
+made.
 
 Two times come out for every line, both on the same clock: when the caller's last word went down
 the line (where the line's speech ends, found in its audio) and when the next reply's first audio
@@ -273,6 +275,8 @@ class OwnLine:
     started: float
     task: asyncio.Task[Made | None]  # None for the fixed line
     stage: str = "the caller's model"  # where it is: the caller's model, then Aura
+    words: str | None = None  # what the model gave, which counts against its limit until said
+    said: bool = False
 
 
 @dataclass
@@ -424,10 +428,20 @@ class VoiceCaller:
             extra = await self.follow.answer(heard, reply, next_line)
             if extra is None:
                 return None
+            own.words = extra
             answered = self.line.monotonic()
             own.stage = "Aura"
             extra = word_after_spelling(extra)  # Aura cuts a line off at a final spelling
-            audio, ends = await self.synthesize(extra)
+            try:
+                audio, ends = await self.synthesize(extra)
+            except SpeakError as exc:
+                if next_line is not None:
+                    raise  # the fixed line goes instead
+                # With no fixed line left, nothing else answers the question: once more.
+                self.report.problems.append(
+                    f"Aura couldn't say a line of the caller's own ({exc}); it was asked again"
+                )
+                audio, ends = await self.synthesize(extra)
             return Made(extra, audio, ends, answered, self.line.monotonic())
 
         own = OwnLine(number, reply, self.line.monotonic(), asyncio.create_task(make()))
@@ -440,6 +454,15 @@ class VoiceCaller:
             own.task.cancel()
         elif not own.task.cancelled():
             own.task.exception()  # looked at, so a failure that no longer matters isn't logged
+        self._unsaid(own)
+
+    def _unsaid(self, own: OwnLine) -> None:
+        """A line the model gave that won't be said doesn't count against its limit: on 12
+        December lines that weren't ready in time did, and the read-back at the end, with no
+        fixed line left, was never put to the model."""
+        if own.words is not None and not own.said and self.follow is not None:
+            own.said = True  # handed back once
+            self.follow.unsaid()
 
     async def _follow_up(self, own: OwnLine, next_line: str | None) -> bool:
         """Lines of the caller's own, while their model has something to say to the answer
@@ -459,6 +482,7 @@ class VoiceCaller:
             try:
                 made = current.task.result()
             except SpeakError as exc:
+                self._unsaid(current)
                 self.report.problems.append(f"a line of the caller's own couldn't be said: {exc}")
                 return True  # the fixed line, then
             except BudgetStop as exc:  # the spend cap: end the call, as the microphone does
@@ -469,6 +493,7 @@ class VoiceCaller:
             if made is None:
                 return True
             if self.ended.is_set():
+                self._unsaid(current)
                 return False  # ready only once the call was over: never said
             late = max(0.0, made.ready - answered)
             if next_line is None and late > self.own_line_seconds:
@@ -479,8 +504,10 @@ class VoiceCaller:
             # Not over anything the receptionist says meanwhile, such as asking if they're there.
             quiet = await self._wait(partial(self._quiet, current.reply))
             if not quiet or self.ended.is_set():
+                self._unsaid(current)
                 return False
             await self._pause()
+            current.said = True
             said = self._say(None, made.text, made.audio, made.ends, cut_in=False)
             said.made_ms = round((made.ready - current.started) * 1000, 1)
             said.model_ms = round((made.answered - current.started) * 1000, 1)
@@ -497,29 +524,21 @@ class VoiceCaller:
 
     async def _made(self, own: OwnLine, answered: float, *, waiting: bool) -> bool:
         """Wait for a line of the caller's own to be ready: until `own_line_seconds` after the
-        answer ended while a fixed line is `waiting`, else as long as the caller waits for any
-        answer, since a person asked something doesn't hang up while they think. False if the
-        call ended meanwhile, or the caller gave up on it."""
-        limit = self.own_line_seconds if waiting else self.wait_limit
-        left = answered + limit - self.line.monotonic()
+        answer ended while a fixed line is `waiting`, else for as long as the call is up, since
+        a person asked something doesn't hang up while they think (the receptionist asks if
+        they're still there meanwhile, and in the end says goodbye). False if the call ended."""
+        left = answered + self.own_line_seconds - self.line.monotonic()
         ended = asyncio.ensure_future(self.ended.wait())
         try:
             await asyncio.wait(
-                {own.task, ended}, timeout=max(0.0, left), return_when=asyncio.FIRST_COMPLETED
+                {own.task, ended},
+                timeout=max(0.0, left) if waiting else None,
+                return_when=asyncio.FIRST_COMPLETED,
             )
         finally:
             ended.cancel()
         if self.ended.is_set():
             self._drop(own)
-            return False
-        if not own.task.done() and not waiting:
-            self._drop(own)
-            self.report.problems.append(
-                f"a line of the caller's own wasn't ready {limit:g} s after the answer ended "
-                f"(still at {own.stage}), with no fixed line left: the caller gave up"
-            )
-            self.report.gave_up = True
-            self.session.hang_up()
             return False
         return True
 

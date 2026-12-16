@@ -323,6 +323,7 @@ def own_line_with_no_fixed_line_left(
 
     async def go() -> bool:
         microphone = asyncio.create_task(caller._microphone())
+        session.replies = 2  # the answer that has just played
         line.played[2] = time.perf_counter()
         caller._answer_ended = line.played[2]
         own = caller._own_line([], "How do you spell it?", None, 2)
@@ -363,20 +364,92 @@ def test_with_no_fixed_line_left_the_caller_waits_for_their_own_line(
     assert not caller.report.gave_up and session.ended_by == ""
 
 
-def test_with_no_fixed_line_left_the_caller_gives_up_on_their_own_line_only_at_the_wait_limit(
+def test_with_no_fixed_line_left_the_caller_waits_for_their_own_line_past_the_wait_limit(
     business: Business,
 ) -> None:
-    caller, session, brain = slow_caller(business, 1.0, own_line_seconds=0.05)
-    caller.wait_limit = 0.2
-    started = time.perf_counter()
+    # The question is still open while the call is up: the receptionist asks if anyone's there,
+    # and in the end says goodbye, but the caller doesn't hang up on it.
+    caller, session, brain = slow_caller(business, 0.4, own_line_seconds=0.05)
+    caller.wait_limit = 0.1
+    caller.pause = 0.0
     went_on, said_at = own_line_with_no_fixed_line_left(caller, session)
-    assert 0.15 < time.perf_counter() - started < 0.6
-    assert went_on is False and said_at is None
+    assert went_on is False and said_at is not None  # said, then the call ended
+    [said] = caller.report.lines
+    assert said.text == "P-E-D-A-L, Pedal." and said.late_ms is not None and said.late_ms >= 350
+    assert not caller.report.gave_up and session.ended_by == ""
+
+
+def test_a_line_of_their_own_still_being_made_when_the_call_ends_is_handed_back(
+    business: Business,
+) -> None:
+    caller, session, brain = slow_caller(business, 0.05, own_line_seconds=0.05)
+    assert caller.follow is not None
+    synthesize = caller.synthesize
+
+    async def slow_aura(text: str) -> tuple[bytes, float | None]:
+        await asyncio.sleep(1.0)
+        assert synthesize is not None
+        return await synthesize(text)
+
+    caller.synthesize = slow_aura
+
+    async def go() -> bool:
+        caller.line.played[2] = time.perf_counter()
+        own = caller._own_line([], "How do you spell it?", None, 2)
+        asyncio.get_running_loop().call_later(0.2, caller.ended.set)
+        return await caller._follow_up(own, None)
+
+    started = time.perf_counter()
+    assert asyncio.run(go()) is False
+    assert time.perf_counter() - started < 0.6  # the end of the call stopped the wait
+    assert caller.report.lines == [] and not caller.report.gave_up
+    assert caller.follow.added == 0  # the model gave words, but they were never said
+
+
+def test_a_line_not_ready_in_time_doesnt_count_against_the_limit(business: Business) -> None:
+    # 12 December, third run: in book-closed-day and book-bad-phone-corrected a line that gave
+    # way to the fixed line still counted, the limit was used up, and the read-back at the end
+    # was never put to the caller's model: with no fixed line left, the caller hung up on it.
+    caller, session, brain = slow_caller(business, 0.0, own_line_seconds=0.05)
+    assert caller.follow is not None
+    caller.follow.limit, caller.follow.closing = 1, 0
+
+    async def slow_aura(text: str) -> tuple[bytes, float | None]:
+        await asyncio.sleep(0.5)
+        return bytes(640), None
+
+    caller.synthesize = slow_aura
+    assert follow_up(caller) is True  # the fixed line went
+    assert caller.report.problems[0].endswith("(still at Aura); the fixed line went instead")
+    assert caller.follow.added == 0 and caller.report.lines == []
+    # So the model is still asked about the next question, as the line wasn't said.
+    caller.report.problems.clear()
+    caller.synthesize = None
+    assert asyncio.run(caller.follow.answer([], "Shall I book that?", "Yes please.")) is not None
+    assert caller.follow.added == 1
+
+
+def test_with_no_fixed_line_left_a_line_aura_couldnt_say_is_asked_for_again(
+    business: Business,
+) -> None:
+    caller, session, brain = slow_caller(business, 0.0, own_line_seconds=0.05)
+    caller.pause = 0.0
+    tries: list[str] = []
+
+    async def flaky_aura(text: str) -> tuple[bytes, float | None]:
+        tries.append(text)
+        if len(tries) == 1:
+            raise SpeakError("couldn't reach Aura: timed out")
+        return bytes(640), None
+
+    caller.synthesize = flaky_aura
+    went_on, said_at = own_line_with_no_fixed_line_left(caller, session)
+    assert said_at is not None and tries == ["P-E-D-A-L, Pedal."] * 2
+    assert [said.text for said in caller.report.lines] == ["P-E-D-A-L, Pedal."]
     assert caller.report.problems == [
-        "a line of the caller's own wasn't ready 0.2 s after the answer ended (still at the "
-        "caller's model), with no fixed line left: the caller gave up"
+        "Aura couldn't say a line of the caller's own (couldn't reach Aura: timed out); it was "
+        "asked again"
     ]
-    assert caller.report.gave_up and session.ended_by == "caller hung up"
 
 
 def test_the_pause_before_answering_counts_from_the_end_of_the_answer(
