@@ -164,7 +164,7 @@ def test_it_is_asked_only_after_a_question_and_adds_at_most_the_limit() -> None:
             await follow.answer(SAID, "You're booked in.", "Bye."),  # not a question
             await follow.answer(SAID, "How do you spell it?", "Yes please."),
             await follow.answer(SAID, "Is that right?", "Yes please."),
-            await follow.answer(SAID, "Anything else?", None),  # over the limit
+            await follow.answer(SAID, "Is that all?", "Yes please."),  # over the limit
         ]
         return follow, got
 
@@ -179,6 +179,42 @@ def test_it_is_asked_only_after_a_question_and_adds_at_most_the_limit() -> None:
     assert same.asked == 1 and same.added == 0
     nobody = FollowUps(NextLine(), None)
     assert asyncio.run(nobody.answer(SAID, "Hello?", None)) is None and nobody.asked == 0
+
+
+def test_once_the_script_is_over_a_question_is_answered_past_the_limit() -> None:
+    # 12 December, third run: with the limit used up, the read-back at the end, with no fixed
+    # line left, wasn't put to the caller's model, and the caller hung up on it.
+    async def go() -> tuple[FollowUps, list[str | None]]:
+        follow = FollowUps(Answers("Yes.", "Yes.", "Yes.", "Yes."), FACTS, limit=1, closing=2)
+        got = [
+            await follow.answer(SAID, "Is that right?", "Yes please."),
+            await follow.answer(SAID, "Is that right?", "Yes please."),  # over the limit
+            await follow.answer(SAID, "Shall I book it?", None),  # no fixed line left
+            await follow.answer(SAID, "Is the number right?", None),
+            await follow.answer(SAID, "And the name?", None),  # past the closing ones too
+        ]
+        return follow, got
+
+    follow, got = asyncio.run(go())
+    assert got == ["Yes.", None, "Yes.", "Yes.", None]
+    assert follow.asked == 3 and follow.added == 3
+
+
+def test_a_line_given_up_unsaid_doesnt_count_against_the_limit() -> None:
+    # 12 December, third run: lines not ready in time gave way to the fixed line, and still used
+    # up the limit before the read-back at the end.
+    async def go() -> list[str | None]:
+        follow = FollowUps(Answers("Yes.", "Yes.", "Yes."), FACTS, limit=1, closing=0)
+        first = await follow.answer(SAID, "Is that right?", "Yes please.")
+        follow.unsaid()
+        follow.unsaid()  # never below none
+        return [
+            first,
+            await follow.answer(SAID, "Is that right?", "Yes please."),
+            await follow.answer(SAID, "Is that right?", None),
+        ]
+
+    assert asyncio.run(go()) == ["Yes.", "Yes.", None]
 
 
 def test_the_model_caller_is_a_plain_request_and_its_cost_is_metered() -> None:

@@ -42,6 +42,7 @@ from callbook.caller_brain import (
     CALLER_MAX_TOKENS,
     CALLER_MODEL,
     CALLER_THINKING,
+    MAX_CLOSING_LINES,
     MAX_EXTRA_LINES,
     CallerBrain,
     FollowUps,
@@ -131,8 +132,9 @@ TURN_OVERHEAD_SECONDS = 2.0
 # line, though it may still reason first), and how many lines it adds to a call that has caller
 # facts. Thursday's run lost
 # five calls in thirty to a question the next line didn't answer, and the read-back now asks for
-# the surname's spelling, so one a call errs high; the cap allows MAX_EXTRA_LINES. Each added line
-# is a short answer ("Yes, it's P-E-D-A-L.") and gets a reply of about a sentence and a half.
+# the surname's spelling, so one a call errs high; the cap allows MAX_EXTRA_LINES, and
+# MAX_CLOSING_LINES more once the script is over. Each added line is a short answer ("Yes, it's
+# P-E-D-A-L.") and gets a reply of about a sentence and a half.
 CALLER_OUTPUT_TOKENS = 150
 EXPECTED_ADDED_LINES = 1
 ADDED_LINE_CHARACTERS = 30
@@ -177,7 +179,8 @@ def _turns(script: CallScript) -> tuple[list[_Turn], int]:
     ]
     if script.caller is None:
         return turns, len(turns)
-    return turns + [_ADDED] * MAX_EXTRA_LINES, len(turns) + EXPECTED_ADDED_LINES
+    most = MAX_EXTRA_LINES + MAX_CLOSING_LINES
+    return turns + [_ADDED] * most, len(turns) + EXPECTED_ADDED_LINES
 
 
 def claude_estimate(
@@ -343,7 +346,8 @@ def describe_claude(est: ClaudeEstimate, model: str, cap: float) -> list[str]:
             f"{CALLER_THINKING}): asked about "
             f"{_count(est.caller_calls, 'time')}, after replies that ask something, about "
             f"${est.caller_cost:.3f}; about {_count(est.added_lines, 'line')} of its own expected "
-            f"(at most {MAX_EXTRA_LINES} a call), each a model call more, counted above"
+            f"(at most {MAX_EXTRA_LINES} a call, and {MAX_CLOSING_LINES} more once the script "
+            "is over), each a model call more, counted above"
         )
     return lines + [
         f"    about ${est.cost:.3f} in all with the prompt cache working as planned, "

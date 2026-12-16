@@ -15,9 +15,13 @@ reasoning as plain text, and on the first live voice run of 12 December that rea
 spoken to the receptionist ("The receptionist asked me to confirm and spell my surname. The next
 scripted line ..."), so text outside the tag is never said, and an answer with no tag counts as
 a failure. The fixed lines stay the backbone: the model only fills a gap, and at most
-`MAX_EXTRA_LINES` times a call. If it fails, the fixed line goes. The text run and the voice run
-use the same `FollowUps`, and with `--fake` the caller is `NextLine`, which always takes the
-fixed line.
+`MAX_EXTRA_LINES` times a call. Once no fixed line is left, a question has nothing else to
+answer it, so the model may add `MAX_CLOSING_LINES` more. Only lines that are said count: on the
+third live voice run of 12 December two callers' lines that weren't ready in time, and gave way
+to the fixed line, still used up the limit, and the model wasn't asked about the read-back at the
+end, with no fixed line left, so the caller hung up on it. If the model fails, the fixed line
+goes. The text run and the voice run use the same `FollowUps`, and with `--fake` the caller is
+`NextLine`, which always takes the fixed line.
 
 In a voice run the caller's line has to be ready soon after the answer ends, and on the second
 live run of 12 December one took 3 to 8 seconds to make (the model, then Aura), about 5 at the
@@ -40,6 +44,7 @@ from callbook.prices import model_cost
 from callbook.tools import spelled_letters
 
 MAX_EXTRA_LINES = 4  # lines the caller's model may add to one call
+MAX_CLOSING_LINES = 2  # and more, once no fixed line is left to answer a question
 CALLER_MODEL = DEFAULT_MODEL
 CALLER_EFFORT = "low"
 CALLER_THINKING = "disabled"
@@ -273,16 +278,19 @@ class ModelCaller:
 @dataclass
 class FollowUps:
     """One call's use of the caller's model: asked only after a reply that asks something, and
-    adding at most `limit` lines."""
+    adding at most `limit` lines, and `closing` more once no fixed line is left (`next_line` is
+    None). A line given up unsaid is handed back (`unsaid`), so it doesn't count."""
 
     brain: CallerBrain
     facts: CallerFacts | None
     limit: int = MAX_EXTRA_LINES
+    closing: int = MAX_CLOSING_LINES
     asked: int = 0
     added: int = 0
 
     async def answer(self, said: Said, reply: str, next_line: str | None) -> str | None:
-        if self.facts is None or self.added >= self.limit or not needs_answer(reply):
+        limit = self.limit + (self.closing if next_line is None else 0)
+        if self.facts is None or self.added >= limit or not needs_answer(reply):
             return None
         if hangs_up(self.facts, reply):
             return None
@@ -293,6 +301,11 @@ class FollowUps:
         if line:
             self.added += 1
         return line
+
+    def unsaid(self) -> None:
+        """A line `answer` gave was never said (in a voice call, it wasn't ready in time, the
+        answer it was for was cut off, or Aura couldn't say it): it doesn't count."""
+        self.added = max(0, self.added - 1)
 
 
 def _words(text: str) -> list[str]:
