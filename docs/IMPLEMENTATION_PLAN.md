@@ -699,6 +699,38 @@ callers in the day's text run didn't. Not changed: Aura's REST endpoint gets a n
 every line, where keeping one open would save two round trips a line, and results count a call
 lost to the network against the receptionist.
 
+*Saturday 12 December, the third live voice run, stopped by hand after eight calls: 3 passed,* on a
+poor connection. All five failures ended with the receptionist's last question unanswered and
+nothing booked: the read-back ("Shall I book that?", "Is all of that correct?") in four, and in
+book-wont-fit-before-closing the free slot with a request to spell the surname. What the
+receptionist said was right each time, but for one slip: book-too-little-notice's read-back still
+gave the name as first heard, "Anna Roeder", beside the right letters, A-N-A, R-O-T-O-R. Both
+causes were the harness's. In book-basic-service-thursday, book-too-little-notice and
+book-wont-fit-before-closing the last reply's audio came at about a third of the speed it plays, as
+the earlier replies in those calls had, so its end mark hadn't come when the caller's 45 s wait,
+counted from the reply's words being written, ran out, and the caller hung up while the audio was
+still coming. In book-wont-fit-before-closing Aura's connection ended first, after 11.6 s of the
+sentence's audio and before its `Flushed`, and the retry started the sentence again; in
+book-basic-service-thursday the one retry was for the "Thanks." before it, which had no audio for 5
+s. In book-closed-day and book-bad-phone-corrected the read-back came after the last fixed line,
+and the caller's model was never asked about it: it may add four lines a call, and in each call one
+line that wasn't ready 6.5 s after its answer (still at Aura) had given way to the fixed line but
+still counted, so the limit was used up and the caller hung up on the question. The wait for its
+own line with no fixed line left never came into it.
+
+What changed, all on the caller's side: it gives up only after 45 s with no audio at all, so audio
+still coming, however slowly, is waited for. A reply whose end mark hasn't come counts as finished
+once it has gone quiet: its words all written, the audio that came all played, and nothing more for
+3 s, under the session's 5 s before it tries a piece again, so the caller answers what it heard
+rather than hear it twice, and its answer stops the reply as any barge-in does. Only lines that are
+said count against the caller's model's limit, and once no fixed line is left it may add two more.
+With none left, the caller waits for its own line for as long as the call is up, and asks Aura once
+more if the line fails. Aura's REST endpoint is asked over one client whose connection stays open
+from line to line, which saves a TCP and a TLS handshake a line. And each call's results count what
+the line did, summed for the run: replies whose audio came in slower than it plays, replies that
+went quiet before their end mark, and lines of the caller's own that were late, printed beside a
+failed call. The receptionist is unchanged. The rerun is still to come.
+
 ## 10. Risks
 
 | Risk | What I'll do |

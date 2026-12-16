@@ -371,7 +371,7 @@ needs an upgraded Twilio account and a public https address (`CALLBOOK_PUBLIC_UR
 ```sh
 pip install -e ".[dev]"
 ruff check . && ruff format --check . && mypy && mypy --strict tests
-pytest                   # 489 tests, no network, no keys
+pytest                   # 505 tests, no network, no keys
 callbook eval --fake     # the 30 scripted calls with their own model replies
 ```
 
