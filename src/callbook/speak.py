@@ -58,11 +58,17 @@ def speak_url(*, voice: str = "aura-2-thalia-en", encoding: str, sample_rate: in
     return f"{DEEPGRAM_SPEAK_WS}?{query}"
 
 
-def speak_rest_url(*, voice: str = "aura-2-thalia-en", encoding: str, sample_rate: int) -> str:
+def speak_rest_url(
+    *,
+    voice: str = "aura-2-thalia-en",
+    encoding: str,
+    sample_rate: int,
+    base: str = DEEPGRAM_SPEAK_REST,
+) -> str:
     query = urlencode(
         {"model": voice, "encoding": encoding, "sample_rate": sample_rate, "container": "none"}
     )
-    return f"{DEEPGRAM_SPEAK_REST}?{query}"
+    return f"{base}?{query}"
 
 
 def clean_for_speech(text: str) -> str:

@@ -7,12 +7,14 @@ from __future__ import annotations
 import asyncio
 import io
 import json
-import urllib.error
-import urllib.request
+import threading
+from collections.abc import Callable
 from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 
 from callbook.audio import BROWSER, PHONE, read_wav, speech_span
@@ -23,8 +25,8 @@ from callbook.speak import SpeakError
 from callbook.spend import Budget, BudgetStop, speech_cost
 from callbook.voices import (
     CALLER_VOICES,
+    AuraRest,
     SpokenLines,
-    aura_rest,
     caller_lines,
     caller_voice,
     line_audio,
@@ -37,6 +39,7 @@ from tests.voice_kit import DG_REQUEST_ID, tone_voice
 
 CALLS = Path(__file__).resolve().parents[1] / "eval" / "calls"
 TODAY = date(2026, 12, 10)
+AUDIO = b"\x01\x02" * 4000  # Aura's raw audio for a line, a second of μ-law at 8 kHz
 
 
 @pytest.fixture
@@ -170,46 +173,93 @@ def test_a_refused_line_is_reported(scripts: list[CallScript], tmp_path: Path) -
     assert code == 1 and "unknown voice" in err
 
 
-class FakeResponse(io.BytesIO):
-    def __enter__(self) -> FakeResponse:
-        return self
+def aura_answering(
+    handle: Callable[[httpx2.Request], httpx2.Response],
+) -> tuple[AuraRest, list[httpx2.Request]]:
+    sent: list[httpx2.Request] = []
 
-    def __exit__(self, *exc: object) -> None:
-        self.close()
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return handle(request)
+
+    return AuraRest("dg-key", transport=httpx2.MockTransport(handler)), sent
 
 
-def test_the_rest_request_asks_for_raw_audio_in_the_calls_format(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    sent: list[tuple[urllib.request.Request, Any]] = []
-
-    def urlopen(request: urllib.request.Request, *, timeout: float, context: Any) -> FakeResponse:
-        sent.append((request, context))
-        return FakeResponse(b"\x01\x02" * 4000)
-
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    synthesize = aura_rest("dg-key")
-    assert synthesize("Ten o'clock, please.", "aura-2-apollo-en", PHONE) == b"\x01\x02" * 4000
-    request, context = sent[0]
-    assert request.full_url == (
+def test_the_rest_request_asks_for_raw_audio_in_the_calls_format() -> None:
+    synthesize, sent = aura_answering(lambda request: httpx2.Response(200, content=AUDIO))
+    assert synthesize("Ten o'clock, please.", "aura-2-apollo-en", PHONE) == AUDIO
+    [request] = sent
+    assert str(request.url) == (
         "https://api.deepgram.com/v1/speak?model=aura-2-apollo-en&encoding=mulaw"
         "&sample_rate=8000&container=none"
     )
-    assert request.get_method() == "POST" and request.get_header("Authorization") == "Token dg-key"
-    assert json.loads(request.data) == {"text": "Ten o'clock, please."}  # type: ignore[arg-type]
-    assert type(context).__module__.startswith("truststore")
+    assert request.method == "POST" and request.headers["Authorization"] == "Token dg-key"
+    assert request.headers["Content-Type"] == "application/json"
+    assert json.loads(request.content) == {"text": "Ten o'clock, please."}
+    assert type(synthesize.tls).__module__.startswith("truststore")
 
 
-def test_an_http_error_says_why_without_the_request_id(monkeypatch: pytest.MonkeyPatch) -> None:
-    def urlopen(request: urllib.request.Request, **kw: Any) -> FakeResponse:
-        body = json.dumps({"err_msg": "Bad voice", "request_id": DG_REQUEST_ID}).encode()
-        raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", {}, io.BytesIO(body))  # type: ignore[arg-type]
-
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+def test_an_http_error_says_why_without_the_request_id() -> None:
+    body = json.dumps({"err_msg": "Bad voice", "request_id": DG_REQUEST_ID}).encode()
+    synthesize, _ = aura_answering(lambda request: httpx2.Response(400, content=body))
     with pytest.raises(SpeakError) as raised:
-        aura_rest("dg-key")("Hi", "aura-2-nobody-en", BROWSER)
+        synthesize("Hi", "aura-2-nobody-en", BROWSER)
     assert "HTTP 400" in str(raised.value) and "Bad voice" in str(raised.value)
     assert DG_REQUEST_ID not in str(raised.value) and REMOVED in str(raised.value)
+
+
+def test_aura_out_of_reach_is_a_speech_error() -> None:
+    def unreachable(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectTimeout("timed out", request=request)
+
+    synthesize, _ = aura_answering(unreachable)
+    with pytest.raises(SpeakError, match="couldn't reach Aura: timed out"):
+        synthesize("Hi", CALLER_VOICES[0], BROWSER)
+
+
+class CountingAura(BaseHTTPRequestHandler):
+    """Aura's REST endpoint on this machine, over HTTP/1.1, noting each connection made to it."""
+
+    protocol_version = "HTTP/1.1"
+    connections: list[object] = []
+
+    def setup(self) -> None:
+        self.connections.append(self.client_address)
+        super().setup()
+
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(AUDIO)))
+        self.end_headers()
+        self.wfile.write(AUDIO)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+def test_every_line_goes_over_one_connection_kept_open() -> None:
+    # 12 December, third run: lines of the caller's own were often still at Aura 6.5 s after the
+    # answer, and each was a new connection: a TCP and a TLS handshake more a line.
+    CountingAura.connections = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), CountingAura)
+    serving = threading.Thread(target=server.serve_forever, daemon=True)
+    serving.start()
+    aura = AuraRest("dg-key", base=f"http://127.0.0.1:{server.server_port}/v1/speak")
+    try:
+        # Asked from a thread each time, as the voice run asks for a line of the caller's own.
+        spoken = SpokenLines(aura, CALLER_VOICES[0], PHONE, Budget({"deepgram": 1.0}))
+
+        async def three() -> list[bytes]:
+            return [(await spoken(text))[0] for text in ("Yes.", "P-E-D-A-L.", "That's right.")]
+
+        assert asyncio.run(three()) == [AUDIO] * 3
+        assert aura("Thanks.", CALLER_VOICES[0], PHONE) == AUDIO
+    finally:
+        aura.close()
+        server.shutdown()
+        server.server_close()
+    assert len(CountingAura.connections) == 1
 
 
 def test_a_line_is_read_in_either_format(scripts: list[CallScript], tmp_path: Path) -> None:

@@ -98,6 +98,7 @@ from callbook.voices import (
     CALLER_VOICES,
     CHANNELS,
     CHARACTERS_PER_SECOND,
+    AuraRest,
     SpokenLines,
     Synthesize,
     aura_rest,
@@ -624,6 +625,8 @@ class VoiceServices(Protocol):
 
     def synthesize(self, text: str, voice: str, audio_format: AudioFormat) -> bytes: ...
 
+    def close(self) -> None: ...
+
 
 class LiveServices:
     """Deepgram's streaming speech-to-text and Aura, and Claude through an HTTP transport that
@@ -658,7 +661,8 @@ class LiveServices:
                 http_client=anthropic.DefaultAsyncHttpxClient(transport=caller_transport)
             )
         )
-        # Short: a line that won't come is dropped for the fixed line, not waited on.
+        # Short: a line that won't come is dropped for the fixed line, not waited on. One client,
+        # its connection kept open from line to line, for the whole run.
         self.aura = synthesize or aura_rest(self.key, timeout=10.0)
 
     async def listener(self, audio_format: AudioFormat) -> Listener:
@@ -696,6 +700,10 @@ class LiveServices:
 
     def synthesize(self, text: str, voice: str, audio_format: AudioFormat) -> bytes:
         return self.aura(text, voice, audio_format)
+
+    def close(self) -> None:
+        if isinstance(self.aura, AuraRest):
+            self.aura.close()
 
 
 @dataclass
@@ -1027,6 +1035,8 @@ def run_voice_eval(
         # stops the run.
         interrupted = True
         failure = f"interrupted (Ctrl+C) after {_count(len(calls), 'call')} of {len(scripts)}"
+    finally:
+        live.close()
     data: dict[str, Any] = {
         "kind": "voice",
         "channel": options.channel,

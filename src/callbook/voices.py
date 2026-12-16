@@ -18,20 +18,21 @@ wait).
 
 A line the caller's model adds during a voice run (caller_brain.py) can't be made in advance: it
 is spoken through the same REST endpoint when it is needed, in the call's caller voice, and
-priced against the same cap first (`SpokenLines`)."""
+priced against the same cap first (`SpokenLines`). Every line goes over one HTTPS connection,
+kept open between lines (`AuraRest`), rather than a new one each time."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import re
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any, TextIO
+
+import httpx2
 
 from callbook.audio import (
     BROWSER,
@@ -50,7 +51,7 @@ from callbook.prices import CHECKED, TTS_PER_1000_CHARACTERS
 from callbook.scripts import CallScript
 from callbook.scrub import scrubbed
 from callbook.sockets import tls_context
-from callbook.speak import SpeakError, speak_rest_url
+from callbook.speak import DEEPGRAM_SPEAK_REST, SpeakError, speak_rest_url
 from callbook.spend import Budget, BudgetStop, speech_cost
 
 AUDIO = Path("eval/audio")
@@ -59,6 +60,9 @@ CHANNELS: dict[str, AudioFormat] = {"browser": BROWSER, "phone": PHONE}
 CALLER_VOICES = ("aura-2-apollo-en", "aura-2-andromeda-en")
 # For the estimate of the files' size only: Aura speaks about 14 characters a second.
 CHARACTERS_PER_SECOND = 14.0
+# How long a connection to Aura's REST endpoint is kept with nothing on it: the caller's model
+# adds a line every 10 to 30 seconds of a call, and the HTTP client's own default is 5 seconds.
+KEEP_ALIVE_SECONDS = 120.0
 
 _PHONE = re.compile(r"(?<!\d)(0\d{4})\s?(\d{5,6})(?!\d)")
 _REFERENCE = re.compile(r"\bQB-(\d{5})\b")
@@ -215,32 +219,58 @@ def describe(est: VoicesEstimate, lines: int, cap: float) -> list[str]:
 # ---------------------------------------------------------------------------- Aura
 
 
-def aura_rest(api_key: str, *, timeout: float = 30.0) -> Synthesize:
+class AuraRest:
     """Aura's REST endpoint: the line's text in, raw audio in the format asked for out. Only the
-    audio is kept; the response headers (which carry the request and project ids) are not."""
+    audio is kept; the response headers (which carry the request and project ids) are not.
 
-    def synthesize(text: str, voice: str, audio_format: AudioFormat) -> bytes:
-        url = speak_rest_url(
-            voice=voice, encoding=audio_format.encoding, sample_rate=audio_format.sample_rate
+    One HTTPS client for every line, which keeps its connection open between them. A new
+    connection for each line, as before, cost a TCP and a TLS handshake every time, two round
+    trips more before Aura even had the text: on the slow connection of 12 December, a line of
+    the caller's own was often still at Aura 6.5 seconds after the answer it was for had ended.
+    The client may be used from several threads at once, as the voice run's lines are."""
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        timeout: float = 30.0,
+        base: str = DEEPGRAM_SPEAK_REST,
+        keep_alive: float = KEEP_ALIVE_SECONDS,
+        transport: httpx2.BaseTransport | None = None,
+    ) -> None:
+        self.base = base
+        self.tls = tls_context()
+        self.client = httpx2.Client(
+            headers={"Authorization": f"Token {api_key}"},
+            verify=self.tls,
+            timeout=timeout,
+            limits=httpx2.Limits(keepalive_expiry=keep_alive),
+            transport=transport,
         )
-        request = urllib.request.Request(
-            url,
-            data=json.dumps({"text": text}).encode(),
-            headers={"Authorization": f"Token {api_key}", "Content-Type": "application/json"},
-            method="POST",
+
+    def __call__(self, text: str, voice: str, audio_format: AudioFormat) -> bytes:
+        url = speak_rest_url(
+            voice=voice,
+            encoding=audio_format.encoding,
+            sample_rate=audio_format.sample_rate,
+            base=self.base,
         )
         try:
-            context = tls_context()  # a fresh one each time, as sockets.py does
-            with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
-                body: bytes = response.read()
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")[:300]
-            raise SpeakError(f"Aura said HTTP {exc.code}: {scrubbed(detail)}") from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise SpeakError(f"couldn't reach Aura: {exc}") from None
-        return body
+            response = self.client.post(url, json={"text": text})
+        except httpx2.TransportError as exc:  # timeouts too
+            raise SpeakError(f"couldn't reach Aura: {exc or type(exc).__name__}") from None
+        if response.status_code >= 400:
+            detail = response.content.decode("utf-8", "replace")[:300]
+            raise SpeakError(f"Aura said HTTP {response.status_code}: {scrubbed(detail)}")
+        return response.content
 
-    return synthesize
+    def close(self) -> None:
+        self.client.close()
+
+
+def aura_rest(api_key: str, *, timeout: float = 30.0) -> AuraRest:
+    """Aura's REST endpoint, for a run: close it when the run is done."""
+    return AuraRest(api_key, timeout=timeout)
 
 
 def _clean_audio(body: bytes, audio_format: AudioFormat, what: str) -> bytes:
@@ -340,6 +370,7 @@ def run_voices(
     if not yes:
         out.write("nothing was sent; run again with --yes to generate them\n")
         return 0
+    aura: AuraRest | None = None  # closed when done, if it is opened here
     if synthesize is None:
         if not api_key:
             err.write(
@@ -347,7 +378,7 @@ def run_voices(
                 "shell with `read -s`, never from a file)\n"
             )
             return 2
-        synthesize = aura_rest(api_key)
+        synthesize = aura = aura_rest(api_key)
     budget = Budget({"deepgram": max_deepgram})
     stopped: str | None = None
     try:
@@ -357,6 +388,9 @@ def run_voices(
         stopped = str(stop)
     except SpeakError as exc:
         stopped = f"Aura refused a line: {exc}"
+    finally:
+        if aura is not None:
+            aura.close()
     if stopped:
         err.write(f"callbook: {stopped}\n")
     spent = budget.spent.get("deepgram", 0.0)
