@@ -114,6 +114,100 @@ def test_after_the_call_marks_go_nowhere() -> None:
     assert asyncio.run(go()).marks == []
 
 
+def reply_that_stops(line: Line, *, written_after: float = 0.0) -> Any:
+    """Reply 2 to the caller's words: one second of its audio (a tenth of a second at the line's
+    ten times speed), and then nothing, with no end mark. Its words are written `written_after`
+    seconds after the audio has come, or at once."""
+
+    async def go() -> None:
+        await line.send_event({"type": "turn", "text": "A basic service, please."})
+        await line.send_event({"type": "agent", "reply": 2, "text": "Shall I book that?"})
+        if not written_after:
+            await line.send_event({"type": "written", "reply": 2})
+        await line.send_audio(bytes(BROWSER.bytes_per_second))
+        await line.send_mark("2.0")
+        if written_after:
+            await asyncio.sleep(written_after)
+            await line.send_event({"type": "written", "reply": 2})
+
+    return go()
+
+
+def test_a_reply_whose_audio_stops_counts_as_finished_once_it_has_gone_quiet() -> None:
+    # 12 December, third run: the read-back's audio stalled, its end mark never came, and the
+    # caller waited the whole 45 s and gave up on the question.
+    async def go() -> tuple[Line, float, float]:
+        line = Line(BROWSER, speed=10.0, quiet_gap=2.0)  # 0.2 s at ten times speed
+        line.session = cast(CallSession, Session())
+        started = time.perf_counter()
+        await reply_that_stops(line)
+        assert await line.until(lambda: line.played_after(1) is not None, 2.0)
+        return line, started, time.perf_counter()
+
+    line, started, finished = asyncio.run(go())
+    assert line.played_after(1) == 2 and set(line.gone_quiet) == {2}
+    # Finished once the audio had played (0.1 s) and the line stayed quiet (0.2 s more), and
+    # counted from when the quiet began, as a reply that finished playing is.
+    assert 0.27 < finished - started < 0.6
+    assert line.played[2] == line.gone_quiet[2]
+    assert 0.08 < line.played[2] - started < 0.2
+    assert not line.playing(2) and 2 not in line.sent
+
+
+def test_the_quiet_counts_only_once_the_replys_words_are_all_written() -> None:
+    # The model still writing (waiting on a tool, say) after the first sentence is no stall.
+    async def go() -> tuple[Line, float]:
+        line = Line(BROWSER, speed=10.0, quiet_gap=2.0)
+        line.session = cast(CallSession, Session())
+        started = time.perf_counter()
+        writing = asyncio.create_task(reply_that_stops(line, written_after=0.4))
+        assert await line.until(lambda: line.played_after(1) is not None, 2.0)
+        await writing
+        return line, time.perf_counter() - started
+
+    line, took = asyncio.run(go())
+    assert set(line.gone_quiet) == {2} and 0.58 < took < 0.9
+
+
+def test_a_reply_cut_off_by_a_clear_never_counts_as_finished() -> None:
+    async def go() -> Line:
+        line = Line(BROWSER, speed=10.0, quiet_gap=1.0)
+        line.session = cast(CallSession, Session())
+        await reply_that_stops(line)
+        await line.clear()  # the caller talked over it
+        await asyncio.sleep(0.3)
+        return line
+
+    line = asyncio.run(go())
+    assert line.played == {} and line.gone_quiet == {}
+
+
+def test_audio_still_coming_however_slowly_keeps_the_caller_waiting_past_the_limit() -> None:
+    # 12 December, third run: the read-back's audio came at about a third of the speed it plays,
+    # and the caller gave up 45 s after its words were written, while it was still coming.
+    async def go() -> tuple[bool, Line, float]:
+        line = Line(BROWSER, speed=10.0, quiet_gap=20.0)
+        line.session = cast(CallSession, Session())
+        await line.send_event({"type": "agent", "reply": 2, "text": "Shall I book that?"})
+        await line.send_event({"type": "written", "reply": 2})
+
+        async def trickle() -> None:
+            for _ in range(6):
+                await line.send_audio(bytes(BROWSER.bytes_per_second // 2))
+                await asyncio.sleep(0.1)
+            await line.send_mark("2.end")
+
+        started = time.perf_counter()
+        coming = asyncio.create_task(trickle())
+        ok = await line.until(lambda: line.played_after(1) is not None, 0.25)
+        await coming
+        return ok, line, time.perf_counter() - started
+
+    ok, line, took = asyncio.run(go())
+    assert ok and line.played_after(1) == 2 and line.gone_quiet == {}
+    assert took > 0.5  # twice the limit, and it was still waiting for the end
+
+
 def test_a_caller_nobody_answers_gives_up_and_hangs_up(business: Business) -> None:
     [script] = [s for s in load_scripts(CALLS, business) if s.id == "handover-asks-for-person"]
 

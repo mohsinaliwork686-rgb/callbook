@@ -4,7 +4,13 @@ line in real time, and the far end plays the receptionist's audio back in real t
 `Line` is the caller's end, as the demo page behaves (session.py's `Transport`): reply audio plays
 at the speed it would be heard, each mark comes back when playback reaches it, and `clear` drops
 what hasn't played and sends the waiting marks back at once. It notes when each reply's first
-audio arrived and when each reply finished playing.
+audio arrived and when each reply finished playing. A reply whose end mark doesn't come counts
+as finished once it has gone quiet: its words all written, the audio that came all played, and
+nothing more for `QUIET_GAP`, as a person on a bad line would take it. And the caller gives up
+only after `WAIT_LIMIT` with no audio at all. On the third live voice run of 12 December, on a
+slow connection, three calls ended with the caller giving up `WAIT_LIMIT` after the read-back's
+words were written, while its audio still came at about a third of the speed it plays (in one,
+from a second try at the sentence after the first connection ended), its question unanswered.
 
 `VoiceCaller` is the person: their microphone sends a 20 ms frame every 20 ms for the whole call,
 silence when they aren't talking, as a browser does. They wait for the greeting to end, pause, say
@@ -60,7 +66,13 @@ Synthesize = Callable[[str], Awaitable[tuple[bytes, float | None]]]
 
 WORDS_PER_SECOND = 2.5  # how fast Aura speaks a reply, to know when a caller who cuts in does
 ANSWER_PAUSE = 0.6  # seconds a caller takes to start answering once the receptionist stops
-WAIT_LIMIT = 45.0  # seconds a caller waits for an answer before giving up and hanging up
+WAIT_LIMIT = 45.0  # seconds with no sound from the receptionist before a caller hangs up
+# Seconds of quiet after a reply's audio, all of it played, once its words are all written, for a
+# reply whose end mark hasn't come to count as finished: under the session's 5 s with no audio
+# before it tries a piece of speech again (session.py), so the caller answers what they heard
+# rather than hear it again, and well over the wait for a piece's first audio, under 0.45 s in
+# 36 of the 37 replies of 12 December's third run, on a slow connection (the other was a retry).
+QUIET_GAP = 3.0
 # Seconds after an answer ends that a line of the caller's own may still take to be ready while a
 # fixed line is waiting. Inside the receptionist's 8 s silence prompt: on 12 December the caller's
 # first words reached the speech-to-text and came back as a sound 0.6 s after they started at the
@@ -76,35 +88,46 @@ class Line:
         audio_format: AudioFormat,
         *,
         speed: float = 1.0,
+        quiet_gap: float = QUIET_GAP,
         monotonic: Callable[[], float] = timer.perf_counter,
     ) -> None:
         self.format = audio_format
         self.speed = speed  # 1.0 plays in real time; tests play faster
+        self.quiet_gap = quiet_gap  # heard at the line's speed, as the audio is
         self.monotonic = monotonic
         self.session: CallSession | None = None
         self.events: list[dict[str, Any]] = []
         self.first_audio: dict[int, float] = {}  # reply number: when its first audio came
-        self.played: dict[int, float] = {}  # reply number: when it finished playing
+        # Reply number: when it finished playing, or the audio that came of it did, for one that
+        # went quiet (`gone_quiet`).
+        self.played: dict[int, float] = {}
+        self.gone_quiet: dict[int, float] = {}  # replies finished with no end mark, and when
         self.sent: dict[int, float] = {}  # reply number: when all of it had gone down the line
         self.written: dict[int, float] = {}  # reply number: when its words were all written
         self.turn_replies: set[int] = set()  # replies to the caller's words, not fixed lines
         self.reply_text: dict[int, str] = {}  # reply number: its words, from the page events
         self.audio_bytes = 0
+        self.last_audio: float | None = None  # when the receptionist's audio last came
         self._reply = 0  # the reply now arriving, from the page events
         self._until = 0.0  # when what was sent will have played, on the event loop's clock
         self._waiting: list[tuple[str, float]] = []  # marks in order, and when each is reached
         self._timer: asyncio.TimerHandle | None = None
+        self._written_at: dict[int, float] = {}  # as `written`, on the event loop's clock
+        self._cut: set[int] = set()  # replies a clear stopped
+        self._quiet: asyncio.TimerHandle | None = None
         self._changed = asyncio.Event()
 
     # ------------------------------------------------------------------ the transport
 
     async def send_audio(self, audio: bytes) -> None:
+        self.last_audio = self.monotonic()
         if self._reply and self._reply not in self.first_audio:
-            self.first_audio[self._reply] = self.monotonic()
+            self.first_audio[self._reply] = self.last_audio
             self._changed.set()
         self.audio_bytes += len(audio)
         now = asyncio.get_running_loop().time()
         self._until = max(self._until, now) + self.format.seconds(len(audio)) / self.speed
+        self._watch_quiet()
 
     async def send_mark(self, name: str) -> None:
         number, _, piece = name.partition(".")
@@ -117,6 +140,8 @@ class Line:
     async def clear(self) -> None:
         self._until = 0.0
         self._cancel_timer()
+        self._cut.add(self._reply)
+        self._watch_quiet()
         waiting, self._waiting = self._waiting, []
         for name, _ in waiting:
             self._return(name, played=False)
@@ -131,7 +156,9 @@ class Line:
             self.turn_replies.add(int(event["reply"]))
         elif event.get("type") == "written":
             self.written.setdefault(int(event["reply"]), self.monotonic())
+            self._written_at.setdefault(int(event["reply"]), asyncio.get_running_loop().time())
             self._changed.set()
+            self._watch_quiet()
         elif event.get("type") == "agent":
             number = int(event.get("reply", 0))
             self._reply = max(self._reply, number)
@@ -147,10 +174,12 @@ class Line:
     # ------------------------------------------------------------------ waiting on it
 
     async def until(self, ready: Callable[[], bool], timeout: float) -> bool:
-        """Wait until `ready()` is true, or the time runs out (False)."""
-        deadline = self.monotonic() + timeout
+        """Wait until `ready()` is true, or the time runs out (False): `timeout` with no audio
+        from the receptionist, as audio still coming, however slowly, is an answer on its way."""
+        started = self.monotonic()
         while not ready():
-            left = deadline - self.monotonic()
+            heard = started if self.last_audio is None else max(started, self.last_audio)
+            left = heard + timeout - self.monotonic()
             if left <= 0:
                 return False
             self._changed.clear()
@@ -195,6 +224,9 @@ class Line:
         self.session = None
         self._cancel_timer()
         self._waiting = []
+        if self._quiet is not None:
+            self._quiet.cancel()
+            self._quiet = None
         self.poke()
 
     # ------------------------------------------------------------------ internals
@@ -217,6 +249,43 @@ class Line:
             name, _ = self._waiting.pop(0)
             self._return(name, played=True)
         self._schedule()
+
+    def _open(self, number: int) -> bool:
+        """Whether a reply's audio has started and it is still to finish: not played to its end
+        mark, nor gone quiet, nor stopped by a clear."""
+        return (
+            number in self.first_audio
+            and number not in self.played
+            and number not in self.sent
+            and number not in self._cut
+        )
+
+    def _watch_quiet(self) -> None:
+        """Time the quiet after the reply now arriving, from when its audio will have played or
+        its words were all written, whichever is later: words still being written (the model
+        waiting on a tool) aren't quiet, however long the audio has stopped."""
+        if self._quiet is not None:
+            self._quiet.cancel()
+            self._quiet = None
+        number = self._reply
+        if self.session is None or not self._open(number) or number not in self._written_at:
+            return
+        since = max(self._until, self._written_at[number])
+        loop = asyncio.get_running_loop()
+        self._quiet = loop.call_at(since + self.quiet_gap / self.speed, self._went_quiet)
+
+    def _went_quiet(self) -> None:
+        """Nothing more of a reply with all its words written has come for `quiet_gap` since its
+        audio all played, and its end mark hasn't come: Aura's audio stalled, or ended with no
+        end mark. It counts as finished, from when the quiet began."""
+        self._quiet = None
+        number = self._reply
+        if self.session is None or not self._open(number) or number not in self._written_at:
+            return
+        since = max(self._until, self._written_at[number])
+        quiet = max(0.0, asyncio.get_running_loop().time() - since)
+        self.gone_quiet[number] = self.played[number] = self.monotonic() - quiet
+        self._changed.set()
 
     def _return(self, name: str, *, played: bool) -> None:
         number, _, piece = name.partition(".")

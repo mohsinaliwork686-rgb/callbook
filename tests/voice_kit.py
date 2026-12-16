@@ -5,15 +5,18 @@ recordings and the results) runs with no network.
 `Ears` answers like Deepgram's streaming speech-to-text, by loudness: speech starts at the first
 loud frame, and after `endpointing` seconds of quiet the utterance ends with a final result
 marked `speech_final`, then after `utterance_end` seconds an `UtteranceEnd`; the k-th utterance
-is heard as the script's k-th line. `Mouth` answers like
-Aura's WebSocket. Both carry identifiers shaped like the real ones, so the tests can check that
-nothing written keeps them. Claude is the real SDK over a mock transport, playing each script's
-own model replies as streamed responses."""
+is heard as the script's k-th line. `Mouth` answers like Aura's WebSocket, and can stall as it
+did on a slow connection on 12 December: the audio for one sentence stops partway, or comes in
+full with no `Flushed` after it. Both carry identifiers shaped like the real ones, so the tests
+can check that nothing written keeps them. Claude is the real SDK over a mock transport, playing
+each script's own model replies as streamed responses. `tone_voice` is Aura's REST endpoint, and
+can be slow over one line."""
 
 from __future__ import annotations
 
 import json
 import math
+import time
 from array import array
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
@@ -45,13 +48,17 @@ def tone(seconds: float, rate: int, *, lead: float = 0.1) -> bytes:
     return samples.tobytes()
 
 
-def tone_voice(characters_per_second: float = 14.0) -> tuple[Synthesize, list[tuple[str, str]]]:
+def tone_voice(
+    characters_per_second: float = 14.0, *, slow: Mapping[str, float] | None = None
+) -> tuple[Synthesize, list[tuple[str, str]]]:
     """Aura's REST endpoint as a tone as long as the text, in the format asked for. Also returns
-    every (text, voice) it was asked for."""
+    every (text, voice) it was asked for. A text in `slow` takes that many seconds to come back
+    (it is called in a thread at run time, as the real one is)."""
     asked: list[tuple[str, str]] = []
 
     def synthesize(text: str, voice: str, audio_format: AudioFormat) -> bytes:
         asked.append((text, voice))
+        time.sleep((slow or {}).get(text, 0.0))
         pcm = tone(len(text) / characters_per_second, audio_format.sample_rate)
         return pcm_to_ulaw(pcm) if audio_format.encoding == "mulaw" else pcm
 
@@ -150,12 +157,24 @@ class Ears:
 
 class Mouth:
     """Aura's WebSocket: Metadata on connecting, then for each Speak and Flush, silent audio as
-    long as the text would take to say and `Flushed`; `Clear` answers `Cleared`."""
+    long as the text would take to say and `Flushed`; `Clear` answers `Cleared`. A sentence
+    with `stall` in it stalls: only `share` of its audio comes, and no `Flushed` (with all of
+    it, that is the end mark missing)."""
 
-    def __init__(self, audio_format: AudioFormat, *, characters_per_second: float = 30.0) -> None:
+    def __init__(
+        self,
+        audio_format: AudioFormat,
+        *,
+        characters_per_second: float = 30.0,
+        stall: str | None = None,
+        share: float = 0.5,
+    ) -> None:
         self.format = audio_format
         self.characters_per_second = characters_per_second
+        self.stall = stall
+        self.share = share
         self.spoken: list[str] = []
+        self.stalled: list[str] = []
         self._text = ""
         self._flushes = 0
 
@@ -181,9 +200,14 @@ class Mouth:
         elif kind == "Flush":
             seconds = len(self._text) / self.characters_per_second
             count = max(1, round(seconds * 1000 / 20))
+            stalls = self.stall is not None and self.stall in self._text
+            if stalls:
+                self.stalled.append(self._text)
+                count = max(1, round(count * self.share))
             for _ in range(count):
                 socket.push(silence(self.format, self.format.frame_bytes))
-            socket.push({"type": "Flushed", "sequence_id": self._flushes})
+            if not stalls:
+                socket.push({"type": "Flushed", "sequence_id": self._flushes})
             self._flushes += 1
         elif kind == "Clear":
             socket.push({"type": "Cleared", "sequence_id": self._flushes})
@@ -192,10 +216,20 @@ class Mouth:
 
 
 class Deepgram:
-    """Hands out an `Ears` for each call, in script order, and a `Mouth` for each voice."""
+    """Hands out an `Ears` for each call, in script order, and a `Mouth` for each voice, which
+    stalls on the sentences with `stall` in them (see `Mouth`)."""
 
-    def __init__(self, scripts: Sequence[CallScript], audio_format: AudioFormat) -> None:
+    def __init__(
+        self,
+        scripts: Sequence[CallScript],
+        audio_format: AudioFormat,
+        *,
+        stall: str | None = None,
+        share: float = 0.5,
+    ) -> None:
         self.format = audio_format
+        self.stall = stall
+        self.share = share
         self.queue = [[t.caller for t in s.turns if t.caller.strip()] for s in scripts]
         self.ears: list[Ears] = []
         self.mouths: list[Mouth] = []
@@ -210,7 +244,7 @@ class Deepgram:
                 ears = Ears(self.queue.pop(0), self.format)
                 self.ears.append(ears)
                 return ScriptedSocket(answer=ears.answer)
-            mouth = Mouth(self.format)
+            mouth = Mouth(self.format, stall=self.stall, share=self.share)
             self.mouths.append(mouth)
             return mouth.open()
 

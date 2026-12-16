@@ -10,18 +10,19 @@ import json
 from collections.abc import Callable, Mapping
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from callbook.audio import BROWSER
 from callbook.business import Business
+from callbook.caller import OWN_LINE_SECONDS
 from callbook.config import Settings
 from callbook.evals import LiveServices, VoiceRunOptions, run_voice_eval
 from callbook.recording import RecordingTransport, caller_audio, read_recorded_call
 from callbook.scripts import CallScript, load_scripts, parse_script, pick_scripts
 from callbook.scrub import REMOVED
-from callbook.voices import run_voices
+from callbook.voices import Synthesize, run_voices
 from tests.claude_stream import Recorded, Streamed
 from tests.replay_kit import (
     can_replay_whole,
@@ -86,6 +87,8 @@ def run(
     heard: list[str] | None = None,
     record: tuple[str, ...] = ("book-basic-service-thursday", "book-caller-interrupts"),
     deepgram: Deepgram | None = None,
+    synthesize: Synthesize | None = None,
+    own_line_seconds: float = OWN_LINE_SECONDS,
     **kw: float,
 ) -> tuple[int, str, Deepgram, Path]:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-no-key")
@@ -94,7 +97,8 @@ def run(
     deepgram = deepgram or Deepgram(chosen, BROWSER)
     if heard is not None:
         deepgram.queue[0] = heard
-    synthesize, _ = tone_voice()
+    if synthesize is None:
+        synthesize, _ = tone_voice()
     services = LiveServices(
         settings,
         connect=deepgram.connect(),
@@ -118,6 +122,7 @@ def run(
             silence_seconds=1.0,
             max_call_seconds=60,
             speed=25.0,
+            own_line_seconds=own_line_seconds,
         ),
         results=tmp_path / "results",
         today=TODAY,
@@ -391,3 +396,104 @@ def test_the_callers_model_answers_by_voice_and_its_line_is_recorded(
     assert can_replay_whole(recorded)
     ended = replay_whole(recorded, script, business, tmp_path / "audio", tmp_path)
     assert ended["outcome"] == "booked"
+
+
+READ_BACK = "Thanks. Thursday at ten for Zoe Pedal, P-E-D-A-L. Shall I book it?"
+
+
+def asked_after_the_script(
+    business: Business,
+) -> tuple[CallScript, Recorded, Recorded, list[str]]:
+    """A caller with one fixed line, so the spelling and then the read-back at the end are
+    answered by the caller's model with no fixed line left, as in four of the calls on 12
+    December. Returns the script, the receptionist, the caller's model and what is heard."""
+    turns = cast(list[dict[str, str]], SPELL["turns"])
+    script = parse_script({**SPELL, "turns": turns[:1]}, business, source="spell")
+    [first] = (t.caller for t in script.turns)
+    claude = Recorded(
+        [
+            Streamed([("text", "Sure. How do you spell your surname?")]),
+            Streamed([("text", READ_BACK)]),
+            Streamed([("tool_use", ("toolu_1", BOOK.name, BOOK.input))], stop_reason="tool_use"),
+            Streamed([("text", "Booked.")]),
+        ],
+        message_id=message_id,
+    )
+    caller = Recorded(
+        [
+            Streamed([("text", "<say>P-E-D-A-L.</say>")]),
+            Streamed([("text", "<say>Yes, please.</say>")]),
+            *keeps_to_the_lines().responses,
+        ]
+    )
+    return script, claude, caller, [first, "P-E-D-A-L.", "Yes, please."]
+
+
+@pytest.mark.parametrize("share", [0.5, 1.0], ids=["audio stops partway", "no end mark"])
+def test_a_read_back_that_stalls_at_the_end_is_answered_once_it_goes_quiet(
+    share: float, business: Business, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 12 December, third run: the read-back's audio stalled (book-basic-service-thursday), or
+    # was said twice (book-wont-fit-before-closing), its end mark never came, and the caller
+    # waited 45 s and gave up on it, though the receptionist was right.
+    script, claude, caller, heard = asked_after_the_script(business)
+    deepgram = Deepgram([script], BROWSER, stall="Shall I book it?", share=share)
+    code, out, deepgram, path = run(
+        [script],
+        [script],
+        business,
+        tmp_path,
+        monkeypatch,
+        caller=caller,
+        claude=claude,
+        heard=heard,
+        record=(),
+        deepgram=deepgram,
+    )
+    assert code == 0, out
+    [call] = json.loads(path.read_text())["calls"]
+    assert call["outcome"] == "booked" and call["passed"]
+    assert [line["said"] for line in call["lines"]] == [heard[0], "P-E-D-A-L, Pedal.", heard[2]]
+    assert not call["caller_gave_up"] and call["caller_problems"] == []
+    # The read-back stalled, and the caller answered it once it went quiet, well before the
+    # session's 5 s with no audio would have tried it again: the answer cut it off.
+    assert [m.stalled for m in deepgram.mouths] == [[READ_BACK.removeprefix("Thanks. ")]]
+    assert call["speech_retries"] == 0 and call["barge_ins"] == 1
+    assert call["transcript"][-3:] == [
+        "caller: Yes, please.",
+        f"tool: book_appointment {json.dumps(BOOK.input)} -> ok",
+        "receptionist: Booked.",
+    ]
+
+
+def test_a_late_line_of_their_own_at_the_final_question_is_waited_for(
+    business: Business, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 12 December, third run: lines of the caller's own were often still at Aura after 6.5 s.
+    # With no fixed line left, the caller waits for theirs and says it, not hang up on the
+    # question.
+    script, claude, caller, heard = asked_after_the_script(business)
+    synthesize, _ = tone_voice(slow={"Yes, please.": 0.4})
+    code, out, deepgram, path = run(
+        [script],
+        [script],
+        business,
+        tmp_path,
+        monkeypatch,
+        caller=caller,
+        claude=claude,
+        heard=heard,
+        record=(),
+        synthesize=synthesize,
+        own_line_seconds=0.05,
+    )
+    assert code == 0, out
+    [call] = json.loads(path.read_text())["calls"]
+    assert call["outcome"] == "booked" and call["passed"]
+    assert [line["said"] for line in call["lines"]] == [heard[0], "P-E-D-A-L, Pedal.", heard[2]]
+    late = call["lines"][2]
+    assert late["generated"] and late["late_ms"] > 50 and late["speech_ms"] >= 400
+    [problem] = call["caller_problems"]
+    assert problem.startswith("a line of the caller's own was ready only ")
+    assert problem.endswith("with no fixed line left, the caller waited for it")
+    assert not call["caller_gave_up"]
