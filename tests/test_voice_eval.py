@@ -459,6 +459,10 @@ def test_a_read_back_that_stalls_at_the_end_is_answered_once_it_goes_quiet(
     # session's 5 s with no audio would have tried it again: the answer cut it off.
     assert [m.stalled for m in deepgram.mouths] == [[READ_BACK.removeprefix("Thanks. ")]]
     assert call["speech_retries"] == 0 and call["barge_ins"] == 1
+    # And the results say so, beside the call and in the run's summary.
+    assert call["harness"]["gone_quiet"] == 1 and call["harness"]["own_lines_late"] == 0
+    assert json.loads(path.read_text())["summary"]["harness"]["gone_quiet"] == 1
+    assert "1 reply went quiet before the end mark and counted as finished" in out
     assert call["transcript"][-3:] == [
         "caller: Yes, please.",
         f"tool: book_appointment {json.dumps(BOOK.input)} -> ok",
@@ -497,3 +501,4 @@ def test_a_late_line_of_their_own_at_the_final_question_is_waited_for(
     assert problem.startswith("a line of the caller's own was ready only ")
     assert problem.endswith("with no fixed line left, the caller waited for it")
     assert not call["caller_gave_up"]
+    assert call["harness"]["own_lines_waited"] == 1 and call["harness"]["gone_quiet"] == 0

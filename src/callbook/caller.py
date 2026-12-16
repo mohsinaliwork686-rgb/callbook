@@ -3,14 +3,15 @@ line in real time, and the far end plays the receptionist's audio back in real t
 
 `Line` is the caller's end, as the demo page behaves (session.py's `Transport`): reply audio plays
 at the speed it would be heard, each mark comes back when playback reaches it, and `clear` drops
-what hasn't played and sends the waiting marks back at once. It notes when each reply's first
-audio arrived and when each reply finished playing. A reply whose end mark doesn't come counts
-as finished once it has gone quiet: its words all written, the audio that came all played, and
-nothing more for `QUIET_GAP`, as a person on a bad line would take it. And the caller gives up
-only after `WAIT_LIMIT` with no audio at all. On the third live voice run of 12 December, on a
-slow connection, three calls ended with the caller giving up `WAIT_LIMIT` after the read-back's
-words were written, while its audio still came at about a third of the speed it plays (in one,
-from a second try at the sentence after the first connection ended), its question unanswered.
+what hasn't played and sends the waiting marks back at once. It notes when each reply's first audio
+arrived and when each reply finished playing, and which replies had audio that came in slower than
+it plays (`slow`), the network's doing, not the receptionist's. A reply whose end mark doesn't come
+counts as finished once it has gone quiet: its words all written, the audio that came all played,
+and nothing more for `QUIET_GAP`, as a person on a bad line would take it. And the caller gives up
+only after `WAIT_LIMIT` with no audio at all. On the third live voice run of 12 December, on a slow
+connection, three calls ended with the caller giving up `WAIT_LIMIT` after the read-back's words
+were written, while its audio still came at about a third of the speed it plays (in one, from a
+second try at the sentence after the first connection ended), its question unanswered.
 
 `VoiceCaller` is the person: their microphone sends a 20 ms frame every 20 ms for the whole call,
 silence when they aren't talking, as a browser does. They wait for the greeting to end, pause, say
@@ -102,6 +103,7 @@ class Line:
         # went quiet (`gone_quiet`).
         self.played: dict[int, float] = {}
         self.gone_quiet: dict[int, float] = {}  # replies finished with no end mark, and when
+        self.slow: set[int] = set()  # replies with a piece whose audio came slower than it plays
         self.sent: dict[int, float] = {}  # reply number: when all of it had gone down the line
         self.written: dict[int, float] = {}  # reply number: when its words were all written
         self.turn_replies: set[int] = set()  # replies to the caller's words, not fixed lines
@@ -115,6 +117,7 @@ class Line:
         self._written_at: dict[int, float] = {}  # as `written`, on the event loop's clock
         self._cut: set[int] = set()  # replies a clear stopped
         self._quiet: asyncio.TimerHandle | None = None
+        self._piece: Arriving | None = None  # the piece of speech now arriving
         self._changed = asyncio.Event()
 
     # ------------------------------------------------------------------ the transport
@@ -125,8 +128,12 @@ class Line:
             self.first_audio[self._reply] = self.last_audio
             self._changed.set()
         self.audio_bytes += len(audio)
+        seconds = self.format.seconds(len(audio))
+        if self._piece is None or self._piece.reply != self._reply:
+            self._piece = Arriving(self._reply, self.last_audio)
+        self._piece.came(self.last_audio, seconds)
         now = asyncio.get_running_loop().time()
-        self._until = max(self._until, now) + self.format.seconds(len(audio)) / self.speed
+        self._until = max(self._until, now) + seconds / self.speed
         self._watch_quiet()
 
     async def send_mark(self, name: str) -> None:
@@ -134,6 +141,7 @@ class Line:
         if piece == "end" and number.isdigit():
             self.sent.setdefault(int(number), self.monotonic())  # its words are all known now
             self._changed.set()
+        self._end_piece()  # a mark follows each piece's audio
         self._waiting.append((name, self._until))
         self._schedule()
 
@@ -141,6 +149,7 @@ class Line:
         self._until = 0.0
         self._cancel_timer()
         self._cut.add(self._reply)
+        self._end_piece()
         self._watch_quiet()
         waiting, self._waiting = self._waiting, []
         for name, _ in waiting:
@@ -227,6 +236,7 @@ class Line:
         if self._quiet is not None:
             self._quiet.cancel()
             self._quiet = None
+        self._end_piece()
         self.poke()
 
     # ------------------------------------------------------------------ internals
@@ -285,7 +295,15 @@ class Line:
         since = max(self._until, self._written_at[number])
         quiet = max(0.0, asyncio.get_running_loop().time() - since)
         self.gone_quiet[number] = self.played[number] = self.monotonic() - quiet
+        self._end_piece()
         self._changed.set()
+
+    def _end_piece(self) -> None:
+        """The piece of speech that was arriving is over: note its reply if its audio came in
+        slower than it plays, from its first audio to its last."""
+        piece, self._piece = self._piece, None
+        if piece is not None and piece.slow(self.speed):
+            self.slow.add(piece.reply)
 
     def _return(self, name: str, *, played: bool) -> None:
         number, _, piece = name.partition(".")
@@ -294,6 +312,25 @@ class Line:
             self._changed.set()
         if self.session is not None:
             asyncio.ensure_future(self.session.mark(name))
+
+
+@dataclass
+class Arriving:
+    """A piece of a reply's speech as its audio comes: when the first and the latest came, and
+    how many seconds of audio that is."""
+
+    reply: int
+    first: float
+    last: float = 0.0
+    seconds: float = 0.0
+
+    def came(self, at: float, seconds: float) -> None:
+        self.last = at
+        self.seconds += seconds
+
+    def slow(self, speed: float) -> bool:
+        """Whether it took longer to come than it takes to play, at the line's speed."""
+        return self.seconds > 0 and self.last - self.first > self.seconds / speed
 
 
 @dataclass
@@ -355,6 +392,8 @@ class CallerReport:
     gave_up: bool = False
     hung_up: bool = False
     problems: list[str] = field(default_factory=list)  # a line of their own that couldn't be said
+    late_lines: int = 0  # lines of their own not ready in time: the fixed line went instead
+    waited_lines: int = 0  # lines of their own waited for, late, with no fixed line left
 
 
 class VoiceCaller:
@@ -543,6 +582,7 @@ class VoiceCaller:
                 return False
             if not current.task.done():
                 self._drop(current)
+                self.report.late_lines += 1
                 self.report.problems.append(
                     f"a line of the caller's own wasn't ready {self.own_line_seconds:g} s after "
                     f"the answer ended (still at {current.stage}); the fixed line went instead"
@@ -566,6 +606,7 @@ class VoiceCaller:
                 return False  # ready only once the call was over: never said
             late = max(0.0, made.ready - answered)
             if next_line is None and late > self.own_line_seconds:
+                self.report.waited_lines += 1
                 self.report.problems.append(
                     f"a line of the caller's own was ready only {late:.1f} s after the answer "
                     "ended; with no fixed line left, the caller waited for it"

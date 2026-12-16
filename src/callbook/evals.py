@@ -71,6 +71,7 @@ from callbook.results import (
     call_numbers,
     describe_run,
     expected_text,
+    harness_text,
     results_name,
     summarise,
     transcript,
@@ -861,6 +862,17 @@ async def voice_call(
         "stray_words": stages(record, "stray_word"),
         "speech_retries": stages(record, "speech_retry"),
         "speech_fallbacks": stages(record, "speech_fallback"),
+        # What the test caller's side met on the line, the network's doing and not the
+        # receptionist's: replies whose audio came in slower than it plays, replies whose audio
+        # went quiet before their end mark came (taken as finished), and lines of the caller's
+        # own that weren't ready in time (the fixed line went) or were waited for, late, with no
+        # fixed line left.
+        "harness": {
+            "slow_audio": len(line.slow),
+            "gone_quiet": len(line.gone_quiet),
+            "own_lines_late": report.late_lines,
+            "own_lines_waited": report.waited_lines,
+        },
         "transcript": transcript(record),
         "recorded": None,
     }
@@ -891,6 +903,7 @@ async def voice_call(
                 "stray_words": data["stray_words"],
                 "speech_retries": data["speech_retries"],
                 "speech_fallbacks": data["speech_fallbacks"],
+                "harness": data["harness"],
                 "unmetered_model_calls": llm.unmetered,
                 "confirm_spelling": True,  # recorded with the booking tool's spelling check
             },
@@ -1074,6 +1087,9 @@ def _progress(out: TextIO, call: dict[str, Any]) -> None:
         out.write(f"      {problem}\n")
     for problem in call.get("caller_problems", []):
         out.write(f"      (the caller's side) {problem}\n")
+    met = harness_text(call.get("harness", {}))
+    if met:
+        out.write(f"      (the line) {met}\n")
     out.flush()
 
 

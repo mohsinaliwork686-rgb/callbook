@@ -8,7 +8,9 @@ run of only some calls is a sample (text-<date>-sample.json), which `callbook re
 Each file has the settings, the estimate, what the spend meter counted, every call (its expected
 and actual end state, the problems, tokens, cost, timings and transcript) and a summary. Every
 number in the summary is worked out from the calls in the same file. Files are scrubbed
-(scrub.py) as they are written.
+(scrub.py) as they are written. A voice call also counts what the test caller's side met on the
+line (`HARNESS`), so a call that failed on a slow or stalled connection says so, and isn't read
+as the receptionist's failure alone.
 
 Percentiles are linear between the two nearest values (numpy's default), over every turn of
 every call."""
@@ -18,7 +20,7 @@ from __future__ import annotations
 import json
 import math
 import statistics
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -29,6 +31,11 @@ from callbook.scrub import scrub
 
 RESULTS = Path("eval/results")
 SECONDS_STAGES = ("first_text", "first_sentence", "first_audio", "reply_played")
+# What the test caller's side met on a voice call's line (caller.py), counted per call: replies
+# whose audio came in slower than it plays, replies that went quiet before their end mark came
+# and were taken as finished, and lines of the caller's own not ready in time (the fixed line
+# went) or waited for, late, with no fixed line left.
+HARNESS = ("slow_audio", "gone_quiet", "own_lines_late", "own_lines_waited")
 
 
 # ---------------------------------------------------------------------------- numbers
@@ -205,7 +212,30 @@ def summarise(calls: Sequence[dict[str, Any]], *, voice: bool) -> dict[str, Any]
     summary["barge_ins"] = sum(c["barge_ins"] for c in calls)
     for key in ("resumed", "stray_words", "speech_retries", "speech_fallbacks"):
         summary[key] = sum(c.get(key, 0) for c in calls)
+    summary["harness"] = {k: sum(c.get("harness", {}).get(k, 0) for c in calls) for k in HARNESS}
     return summary
+
+
+def harness_text(counts: Mapping[str, int]) -> str:
+    """What the test caller's side met on the line, in words; empty if nothing."""
+
+    def n(count: int, one: str, many: str) -> str:
+        return f"{count} {one if count == 1 else many}"
+
+    slow, quiet = counts.get("slow_audio", 0), counts.get("gone_quiet", 0)
+    late, waited = counts.get("own_lines_late", 0), counts.get("own_lines_waited", 0)
+    parts = []
+    if slow:
+        parts.append(f"audio slower than it plays in {n(slow, 'reply', 'replies')}")
+    if quiet:
+        parts.append(
+            f"{n(quiet, 'reply', 'replies')} went quiet before the end mark and counted as finished"
+        )
+    if late:
+        parts.append(f"{n(late, 'line', 'lines')} of the caller's own late (the fixed line went)")
+    if waited:
+        parts.append(f"{n(waited, 'line', 'lines')} of the caller's own waited for, late")
+    return "; ".join(parts)
 
 
 # ---------------------------------------------------------------------------- files
@@ -283,6 +313,9 @@ def describe_run(data: dict[str, Any], path: Path | None = None) -> list[str]:
         lines.append(f"  failed: {call['id']} (got {call['outcome']})")
         for problem in call["problems"]:
             lines.append(f"      {problem}")
+        met = harness_text(call.get("harness", {}))
+        if met:
+            lines.append(f"      on the line: {met}")
     cost = s["cost_per_call_usd"]
     lines.append(
         f"  cost per call: median {_usd(cost['median'])}, highest {_usd(cost['max'])}; "
@@ -327,6 +360,9 @@ def describe_run(data: dict[str, Any], path: Path | None = None) -> list[str]:
                 f"{s['stray_words']} unsure words ignored; speech tried again "
                 f"{s['speech_retries']} times, the fallback line said {s['speech_fallbacks']} times"
             )
+        if "harness" in s:
+            met = harness_text(s["harness"]) or "nothing slow or stalled"
+            lines.append(f"  the line, as the test caller met it: {met}")
     caller = s.get("caller_model")
     if caller and caller["asked"]:
         spoken = ""

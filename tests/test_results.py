@@ -175,6 +175,32 @@ def test_the_printed_numbers() -> None:
     assert "2 lines said, heard as 2 turns; 1 barge-ins" in voice
 
 
+def test_what_the_line_did_is_counted_and_shown_beside_a_failure() -> None:
+    # 12 December, third run: three calls failed on a slow connection, with nothing in the
+    # results to tell them from the receptionist's failures.
+    run = voice_run()
+    slow = {"slow_audio": 3, "gone_quiet": 1, "own_lines_late": 1, "own_lines_waited": 0}
+    stalled = {**run["calls"][0], "id": "b", "passed": False, "outcome": "answered"}
+    calls = [{**run["calls"][0], "harness": dict.fromkeys(slow, 0)}, {**stalled, "harness": slow}]
+    calls[0]["harness"]["slow_audio"] = 1
+    run.update(calls=calls, summary=summarise(calls, voice=True))
+    assert run["summary"]["harness"] == {**slow, "slow_audio": 4}
+    text = "\n".join(describe_run(run))
+    assert (
+        "      on the line: audio slower than it plays in 3 replies; 1 reply went quiet before "
+        "the end mark and counted as finished; 1 line of the caller's own late (the fixed line "
+        "went)"
+    ) in text
+    assert "  the line, as the test caller met it: audio slower than it plays in 4 replies" in text
+    # A run with nothing on the line says so; one from before these were counted says nothing.
+    quiet = voice_run()
+    assert "the line, as the test caller met it: nothing slow or stalled" in "\n".join(
+        describe_run(quiet)
+    )
+    del quiet["summary"]["harness"]
+    assert "the line, as the test caller met it" not in "\n".join(describe_run(quiet))
+
+
 def test_the_readme_tables() -> None:
     table = "\n".join(markdown(voice_run()))
     assert "| **all** | **1 of 1** |" in table

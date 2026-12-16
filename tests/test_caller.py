@@ -208,6 +208,31 @@ def test_audio_still_coming_however_slowly_keeps_the_caller_waiting_past_the_lim
     assert took > 0.5  # twice the limit, and it was still waiting for the end
 
 
+def test_a_reply_whose_audio_comes_slower_than_it_plays_is_noted() -> None:
+    # 12 December, third run: the read-back's audio came at about a third of the speed it
+    # plays; the results said nothing of it, and the calls read as the receptionist's failures.
+    async def go() -> Line:
+        line = Line(BROWSER, speed=10.0)
+        line.session = cast(CallSession, Session())
+        second = BROWSER.bytes_per_second
+        await line.send_event({"type": "agent", "reply": 2, "text": "Thanks. Shall I book it?"})
+        await line.send_audio(bytes(second))  # all at once: 0.1 s to play at ten times speed
+        await line.send_mark("2.0")
+        for _ in range(4):  # a second of audio over 0.3 s, three times as long as it plays
+            await line.send_audio(bytes(second // 4))
+            await asyncio.sleep(0.1)
+        await line.send_mark("2.1")
+        await line.send_mark("2.end")
+        await line.send_event({"type": "agent", "reply": 3, "text": "Booked."})
+        for _ in range(2):  # four seconds, in two halves 0.03 s apart: faster than it plays
+            await line.send_audio(bytes(second * 2))
+            await asyncio.sleep(0.03)
+        await line.send_mark("3.end")
+        return line
+
+    assert asyncio.run(go()).slow == {2}
+
+
 def test_a_caller_nobody_answers_gives_up_and_hangs_up(business: Business) -> None:
     [script] = [s for s in load_scripts(CALLS, business) if s.id == "handover-asks-for-person"]
 
